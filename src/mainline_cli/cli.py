@@ -25,6 +25,7 @@ def parser():
     commands.add_parser("login", help="sign in to Mainline in the browser")
     run = commands.add_parser("run", help="claim the next story handed to an agent and work through it")
     run.add_argument("--model", default=DEFAULT_MODEL, help=f"Claude model for both agents (default {DEFAULT_MODEL})")
+    run.add_argument("--story", help="pick up this story, claimed before, instead of claiming the next one")
     scenarios = commands.add_parser("scenarios", help="put a story's feature file from Mainline in the repository")
     scenarios.add_argument("story_id")
     red = commands.add_parser("check-red", help="succeed only while a scenario fails")
@@ -95,6 +96,8 @@ def run(args, env, cwd, say):
     sign_in = signed_in(args, say)
     try:
         mainline = Mainline(connect=sign_in.connect, say=say, landed=repo.landed)
+        if args.story:
+            repo.remember_story(mainline.story(args.story))
         def agent(role):
             return ClaudeAgent(role, repo.layout, model=args.model, commands=repo.commands, record=mainline.record,
                                say=say)
