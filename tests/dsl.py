@@ -70,6 +70,10 @@ class FakeRepo:
         self.stashed = []
         self.changes_by = {}
         self.weakened = []
+        self.setup_problem = None
+
+    def tests_setup_problem(self):
+        return self.setup_problem
 
     def weakened_tests(self):
         return list(self.weakened)
@@ -165,6 +169,9 @@ class World:
 
     def tester_weakens_a_test(self, found):
         self.repo.weakened.append(found)
+
+    def tests_setup_breaks_after_claiming(self, problem):
+        self.repo.setup_problem = problem
 
     def flags(self):
         return list(self.mainline.flagged)

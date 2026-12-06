@@ -35,6 +35,10 @@ def repo(tmp_path):
     git(tmp_path, "remote", "add", "origin", "git@github.com:acme/shop.git")
     (tmp_path / ".mainline.toml").write_text(CONFIG)
     (tmp_path / "built.txt").write_text("")
+    (tmp_path / "test" / "dsl").mkdir(parents=True)
+    (tmp_path / "test" / "dsl" / "shop_dsl.rb").write_text("module ShopDSL\nend\n")
+    (tmp_path / "features" / "step_definitions").mkdir(parents=True)
+    (tmp_path / "features" / "step_definitions" / "shop_steps.rb").write_text("")
     git(tmp_path, "add", "-A")
     git(tmp_path, "commit", "-q", "-m", "start")
     return tmp_path
@@ -143,7 +147,6 @@ end
 
 
 def with_existing_test(repo):
-    (repo / "test").mkdir()
     (repo / "test" / "test_pay.rb").write_text(EXISTING)
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "tests")
@@ -201,3 +204,35 @@ def test_new_test_files_are_read_too(repo):
     (repo / "test" / "test_refund.rb").write_text("it 'refunds' do\n  pending\nend\n")
 
     assert git_repo.weakened_tests() == [{"file": "test/test_refund.rb", "line": "pending", "why": "pending"}]
+
+
+def setup_problem(repo, old, new):
+    (repo / ".mainline.toml").write_text(CONFIG.replace(old, new))
+    return GitRepo(repo).tests_setup_problem()
+
+
+def test_a_repo_with_everything_its_tests_section_names_is_ready(repo):
+    assert GitRepo(repo).tests_setup_problem() is None
+
+
+def test_it_names_a_missing_acceptance_folder_or_tester_path(repo):
+    assert "test/acceptance" in setup_problem(repo, 'acceptance = "test"', 'acceptance = "test/acceptance"')
+    assert "test/support" in setup_problem(repo, '["features/step_definitions"]', '["test/support"]')
+
+
+def test_it_names_dsl_files_that_match_nothing(repo):
+    assert "spec/dsl/*.rb" in setup_problem(repo, '["test/dsl/*.rb"]', '["spec/dsl/*.rb"]')
+
+
+def test_it_names_a_command_that_is_not_there(repo):
+    assert "scripts/scenario_test.sh" in setup_problem(
+        repo, 'run_one = "grep -q {scenario} built.txt"', 'run_one = "scripts/scenario_test.sh {scenario}"')
+    assert "no-such-runner" in setup_problem(repo, 'run_all = "test ! -f broken.txt"', 'run_all = "no-such-runner"')
+
+
+def test_nothing_is_claimed_while_the_tests_section_names_something_missing(repo):
+    (repo / ".mainline.toml").write_text(CONFIG.replace('acceptance = "test"', 'acceptance = "test/acceptance"'))
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "config")
+
+    assert "test/acceptance" in GitRepo(repo).not_ready()
