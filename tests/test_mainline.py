@@ -66,3 +66,9 @@ def test_whether_a_scenario_landed_is_asked_of_trunk_until_mainline_can_say():
 
     assert mainline.scenario_landed({"id": STORY_ID}, "Pay by card")
     assert asked == ["[04BE01C9] Pay by card"]
+
+
+def test_a_story_is_read_by_its_id():
+    world = MainlineWorld()
+
+    assert world.mainline.story(STORY_ID) == {"id": STORY_ID, "title": "Shoppers can pay"}

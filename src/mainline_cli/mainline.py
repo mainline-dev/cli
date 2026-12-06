@@ -61,6 +61,11 @@ class Mainline:
         async with Client(self.connect()) as client:
             return {tool.name for tool in (await client.list_tools()).tools}
 
+    def story(self, story_id):
+        """A story by its ID, for picking up one claimed before."""
+        story = json.loads(self._call("get_story", {"story_id": story_id}))
+        return {"id": story["id"], "title": story["title"]}
+
     def feature_file(self, story_id):
         return self._call("get_feature_file", {"story_id": story_id})
 

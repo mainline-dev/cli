@@ -375,6 +375,11 @@ class FakeMainlineServer:
             return json.dumps({"id": story_id, "status": "active"})
 
         @server.tool()
+        def get_story(story_id: str) -> str:
+            return json.dumps({"id": story_id, "short_id": story_id[:8].upper(), "title": "Shoppers can pay",
+                               "status": "active", "scenarios": []})
+
+        @server.tool()
         def get_feature_file(story_id: str) -> str:
             return feature_file("Shoppers can pay", ["Pay by card"])
 
