@@ -160,3 +160,32 @@ def test_only_test_folders_are_held_to_it(repo):
     (repo / "built.txt").write_text("rewritten\n")
 
     assert git_repo.existing_tests_changed() == []
+
+
+def weakening(repo, added):
+    git_repo = with_existing_test(repo)
+    (repo / "test" / "test_pay.rb").write_text(EXISTING.replace("    pay_by_card\n", f"    {added}\n    pay_by_card\n"))
+    return [found["why"] for found in git_repo.weakened_tests()]
+
+
+def test_added_lines_that_switch_a_test_off_are_found(repo):
+    assert weakening(repo, "skip") == ["skip"]
+
+
+def test_an_added_bare_return_is_found(repo):
+    assert weakening(repo, "return") == ["early return"]
+
+
+def test_an_added_assertion_that_is_always_true_is_found(repo):
+    assert weakening(repo, "assert_equal total, total") == ["always true"]
+
+
+def test_ordinary_added_lines_and_words_in_strings_are_not(repo):
+    assert weakening(repo, "assert_equal 3, total; visit 'skip the queue'") == []
+
+
+def test_new_test_files_are_read_too(repo):
+    git_repo = with_existing_test(repo)
+    (repo / "test" / "test_refund.rb").write_text("it 'refunds' do\n  pending\nend\n")
+
+    assert git_repo.weakened_tests() == [{"file": "test/test_refund.rb", "line": "pending", "why": "pending"}]
