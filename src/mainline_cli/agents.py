@@ -28,6 +28,18 @@ the feature file: it comes from Mainline. When you are done, run the scenario wi
 because the behaviour is missing, never because of a typo, a missing require or broken setup. Do not write \
 application code and do not commit."""
 
+CHANGED_TESTS = {"type": "json_schema", "schema": {
+    "type": "object",
+    "properties": {"changed_tests": {
+        "description": "Every existing test you added lines to, and why the scenario needed it",
+        "type": "array",
+        "items": {"type": "object", "properties": {
+            "file": {"type": "string"}, "test": {"type": "string"}, "reason": {"type": "string"}},
+            "required": ["file", "test", "reason"]},
+    }},
+    "required": ["changed_tests"],
+}}
+
 BUILDER = """You are the builder. Make this one scenario pass with the smallest change to the application. You may \
 not change feature files or step definitions: they are the tester's. Run the scenario with `{scenario}` and the full \
 suite with `{suite}`, and keep going until both pass. Do not commit: the runner commits once both pass."""
@@ -60,6 +72,7 @@ class ClaudeAgent:
             can_use_tool=self.guard.can_use_tool,
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[self._hook])]},
             setting_sources=["project"],
+            output_format=CHANGED_TESTS if self.role == "tester" else None,
         )
 
     async def _hook(self, hook_input, tool_use_id, context):
@@ -70,7 +83,7 @@ class ClaudeAgent:
         return {}
 
     async def _work(self, story, scenario, feature, brief=None):
-        model, cost = self.model, 0.0
+        model, cost, changed = self.model, 0.0, []
         async with self.client(options=self.options()) as claude:
             await claude.query(self._prompt(story, scenario, feature) + _brief(brief))
             async for message in claude.receive_response():
@@ -81,9 +94,12 @@ class ClaudeAgent:
                             self.say(f"  {self.role}: {block.text.strip()}")
                 elif isinstance(message, ResultMessage):
                     cost = message.total_cost_usd or 0.0
+                    if isinstance(message.structured_output, dict):
+                        changed = message.structured_output.get("changed_tests", [])
                     if message.is_error:
                         self.say(f"  {self.role} stopped: {message.subtype}")
-        return {"model": model, "cost_usd": cost}
+        ran = {"model": model, "cost_usd": cost}
+        return {**ran, "changed_tests": changed} if self.role == "tester" else ran
 
     def _prompt(self, story, scenario, feature):
         return (f"Story: {story['title']}\n\nThe whole feature file, from Mainline:\n\n{feature}\n\n"

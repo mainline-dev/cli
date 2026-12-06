@@ -54,3 +54,11 @@ def test_the_tester_is_told_its_brief():
     assert world.told("visit_map(map)")
     assert world.told("test/acceptance")
     assert world.told("Name each test exactly as its scenario.")
+
+
+def test_the_tester_gives_a_reason_for_each_existing_test_it_changed():
+    changed = [{"file": "test/test_pay.rb", "test": "pays by invoice", "reason": "chooses a card"}]
+    world = AgentWorld("tester", structured={"changed_tests": changed})
+
+    assert world.run()["changed_tests"] == changed
+    assert "changed_tests" in str(world.claude.options.output_format)

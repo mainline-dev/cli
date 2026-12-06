@@ -84,6 +84,18 @@ class FakeRepo:
         self.setup_problem = None
         self.steps = []
         self.current = None
+        self.extended = []
+        self.advice_text = None
+        self.walkthrough = []
+
+    def existing_tests_extended(self):
+        return list(self.extended)
+
+    def advice(self):
+        return self.advice_text
+
+    def note_walkthrough(self, story, entry):
+        self.walkthrough.append(entry)
 
     def story_in_progress(self):
         return self.current
@@ -137,12 +149,13 @@ class FakeAgent:
         self.model = "claude-opus-5-5"
         self.cost_usd = 0.0
         self.briefs = []
+        self.changed_tests = []
 
     def work_on(self, story, scenario, feature, brief=None):
         self.work.append((self.role, scenario.name))
         if brief is not None:
             self.briefs.append(brief)
-        return {"model": self.model, "cost_usd": self.cost_usd}
+        return {"model": self.model, "cost_usd": self.cost_usd, "changed_tests": list(self.changed_tests)}
 
 
 class World:
@@ -224,6 +237,18 @@ class World:
     def in_progress(self):
         return self.repo.current["id"] if self.repo.current else None
 
+    def existing_tests_gain_lines(self, change):
+        self.repo.extended.append(change)
+
+    def tester_gives_reasons(self, reasons):
+        self.tester.changed_tests = reasons
+
+    def advice_says(self, text):
+        self.repo.advice_text = text
+
+    def walkthrough(self):
+        return list(self.repo.walkthrough)
+
     def flags(self):
         return list(self.mainline.flagged)
 
@@ -277,11 +302,12 @@ class ScriptedClaude:
 
     NEVER_ASK = frozenset({"Read", "Grep", "Glob"})
 
-    def __init__(self, script, model, cost_usd, prompts):
+    def __init__(self, script, model, cost_usd, prompts, structured=None):
         self.script = script
         self.model = model
         self.cost_usd = cost_usd
         self.prompts = prompts
+        self.structured = structured
 
     def __call__(self, options):
         self.options = options
@@ -304,7 +330,7 @@ class ScriptedClaude:
             self.decisions.append(await self._ask(tool_name, tool_input))
         yield AssistantMessage(content=[TextBlock(text="Done.")], model=self.model)
         yield ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1,
-                            session_id="s", total_cost_usd=self.cost_usd)
+                            session_id="s", total_cost_usd=self.cost_usd, structured_output=self.structured)
 
     async def _ask(self, tool_name, tool_input):
         hook_input = {"hook_event_name": "PreToolUse", "tool_name": tool_name, "tool_input": tool_input,
@@ -323,13 +349,13 @@ class ScriptedClaude:
 class AgentWorld:
     """One agent run against a scripted Claude."""
 
-    def __init__(self, role, script=(), model="claude-opus-5-5", cost_usd=0.0):
+    def __init__(self, role, script=(), model="claude-opus-5-5", cost_usd=0.0, structured=None):
         from mainline_cli.agents import ClaudeAgent
         from mainline_cli.scenarios import scenarios_in
 
         self.recorded = []
         self.prompts = []
-        self.claude = ScriptedClaude(list(script), model, cost_usd, self.prompts)
+        self.claude = ScriptedClaude(list(script), model, cost_usd, self.prompts, structured)
         self.scenario = scenarios_in(feature_file("Shoppers can pay", ["Pay by card"]))[0]
         self.agent = ClaudeAgent(role, Layout.default("/repo"), model="claude-opus-5-5",
                                  commands={"scenario": "scripts/scenario_test.sh {scenario}", "suite": "scripts/test.sh"},

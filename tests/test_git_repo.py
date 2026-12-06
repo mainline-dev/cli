@@ -312,3 +312,33 @@ def test_a_stash_named_for_a_scenario_counts_as_stashed(repo):
 
     assert git_repo.stashed("mainline: 04BE01C9 / Pay by card")
     assert not git_repo.stashed("mainline: 04BE01C9 / Pay by invoice")
+
+
+def test_existing_tests_that_gained_lines_are_named(repo):
+    git_repo = with_existing_test(repo)
+    (repo / "test" / "test_pay.rb").write_text(EXISTING.replace("    pay_by_card\n", "    choose_card\n    pay_by_card\n"))
+    (repo / "test" / "test_refund.rb").write_text("it 'refunds' do\nend\n")
+
+    assert git_repo.existing_tests_extended() == [{"file": "test/test_pay.rb", "tests": ["pays by card"]}]
+
+
+def test_advice_is_what_the_advice_command_says(repo):
+    (repo / ".mainline.toml").write_text(CONFIG + 'advice = "echo test_pay.rb looks weaker"\n')
+
+    assert GitRepo(repo).advice() == "test_pay.rb looks weaker"
+
+
+def test_there_is_no_advice_without_an_advice_command(repo):
+    assert GitRepo(repo).advice() is None
+
+
+def test_walkthrough_notes_gather_per_story_where_git_never_sees_them(repo):
+    git_repo = GitRepo(repo)
+    git_repo.note_walkthrough({"id": "04be01c9-d99e", "title": "Shoppers can pay"}, {
+        "scenario": "Pay by card", "sha": "abc1234",
+        "changed_tests": [{"file": "test/test_pay.rb", "test": "pays by invoice", "reason": "now chooses a card"}],
+        "advice": "test_pay.rb looks weaker"})
+
+    notes = (repo / ".mainline" / "walkthrough" / "04BE01C9.md").read_text()
+    assert "pays by invoice" in notes and "now chooses a card" in notes and "test_pay.rb looks weaker" in notes
+    assert git(repo, "status", "--porcelain") == ""

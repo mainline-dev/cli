@@ -255,3 +255,22 @@ def test_status_with_no_story_in_progress_says_so():
 
     assert world.status() == []
     assert world.said("No story is in progress in this clone.")
+
+
+def test_each_landed_scenario_notes_its_changed_existing_tests_with_reasons_for_the_walkthrough():
+    world = World()
+    world.story_handed_over(["Pay by card"])
+    world.existing_tests_gain_lines({"file": "test/test_pay.rb", "tests": ["pays by invoice", "refunds"]})
+    world.tester_gives_reasons([{"file": "test/test_pay.rb", "test": "pays by invoice", "reason": "chooses a card"}])
+    world.advice_says("test_pay.rb looks weaker")
+
+    world.run()
+
+    assert world.walkthrough() == [{
+        "scenario": "Pay by card", "sha": "sha1",
+        "changed_tests": [
+            {"file": "test/test_pay.rb", "test": "pays by invoice", "reason": "chooses a card"},
+            {"file": "test/test_pay.rb", "test": "refunds", "reason": "no reason given"},
+        ],
+        "advice": "test_pay.rb looks weaker",
+    }]
