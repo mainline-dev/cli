@@ -62,14 +62,16 @@ class FakeRepo:
     def __init__(self, work):
         self.work = work
         self.passing_before_build = set()
+        self.builds_fail = False
+        self.suite_red = False
         self.commits = []
 
     def scenario_passes(self, scenario):
-        built = ("builder", scenario.name) in self.work
+        built = ("builder", scenario.name) in self.work and not self.builds_fail
         return built or scenario.name in self.passing_before_build
 
     def suite_passes(self):
-        return True
+        return not self.suite_red
 
     def commit_to_trunk(self, message):
         self.commits.append(message)
@@ -80,10 +82,12 @@ class FakeAgent:
     def __init__(self, role, work):
         self.role = role
         self.work = work
+        self.model = "claude-opus-5-5"
+        self.cost_usd = 0.0
 
     def work_on(self, story, scenario, feature):
         self.work.append((self.role, scenario.name))
-        return {"model": "claude-opus-5-5", "cost_usd": 0.0}
+        return {"model": self.model, "cost_usd": self.cost_usd}
 
 
 class World:
@@ -91,6 +95,8 @@ class World:
         self.mainline = FakeMainline()
         self.work = []
         self.repo = FakeRepo(self.work)
+        self.tester = FakeAgent("tester", self.work)
+        self.builder = FakeAgent("builder", self.work)
         self.output = []
 
     def story_handed_over(self, scenario_names, title="Shoppers can pay"):
@@ -99,8 +105,8 @@ class World:
     def run(self):
         runner = Runner(
             mainline=self.mainline,
-            tester=FakeAgent("tester", self.work),
-            builder=FakeAgent("builder", self.work),
+            tester=self.tester,
+            builder=self.builder,
             repo=self.repo,
             say=self.output.append,
         )
@@ -120,6 +126,25 @@ class World:
 
     def refusals_recorded(self):
         return [details for what, details in self.mainline.recorded if what == "refused"]
+
+    def suite_is_red(self):
+        self.repo.suite_red = True
+
+    def builder_leaves_it_failing(self):
+        self.repo.builds_fail = True
+
+    def agents_cost(self, tester, builder, model):
+        self.tester.cost_usd, self.builder.cost_usd = tester, builder
+        self.tester.model = self.builder.model = model
+
+    def commits_recorded(self):
+        return [details for what, details in self.mainline.recorded if what == "committed"]
+
+    def agent_runs_recorded(self):
+        return [details for what, details in self.mainline.recorded if what == "agent_run"]
+
+    def said_cost_of(self, dollars):
+        return any(f"${dollars:.2f}" in line for line in self.output)
 
     def steps_already_pass(self, scenario_name):
         self.repo.passing_before_build.add(scenario_name)

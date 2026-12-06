@@ -44,3 +44,51 @@ def test_the_builder_cant_change_the_tests():
         {"role": "builder", "tool": "Edit", "path": "features/pay.feature"},
         {"role": "builder", "tool": "Write", "path": "features/step_definitions/pay_steps.rb"},
     ]
+
+
+def test_each_scenario_lands_on_trunk_once_green():
+    world = World()
+    world.story_handed_over(["Pay by card", "Pay by invoice"])
+
+    world.run()
+
+    assert world.commits() == ["[04BE01C9] Pay by card", "[04BE01C9] Pay by invoice"]
+    assert world.commits_recorded() == [
+        {"scenario": "Pay by card", "sha": "sha1"},
+        {"scenario": "Pay by invoice", "sha": "sha2"},
+    ]
+
+
+def test_nothing_lands_while_the_full_suite_is_red():
+    world = World()
+    world.story_handed_over(["Pay by card", "Pay by invoice"])
+    world.suite_is_red()
+
+    world.run()
+
+    assert world.commits() == []
+    assert world.work_done() == [("tester", "Pay by card"), ("builder", "Pay by card")]
+
+
+def test_nothing_lands_when_the_builder_leaves_the_scenario_failing():
+    world = World()
+    world.story_handed_over(["Pay by card"])
+    world.builder_leaves_it_failing()
+
+    world.run()
+
+    assert world.commits() == []
+
+
+def test_every_agent_run_records_its_model_and_says_what_it_cost():
+    world = World()
+    world.story_handed_over(["Pay by card"])
+    world.agents_cost(tester=0.42, builder=1.5, model="claude-fable-5-2")
+
+    world.run()
+
+    assert world.agent_runs_recorded() == [
+        {"role": "tester", "scenario": "Pay by card", "model": "claude-fable-5-2", "cost_usd": 0.42},
+        {"role": "builder", "scenario": "Pay by card", "model": "claude-fable-5-2", "cost_usd": 1.5},
+    ]
+    assert world.said_cost_of(1.92)
