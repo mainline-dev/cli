@@ -18,6 +18,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 import tomllib
 
 from mainline_cli.guards import Layout
@@ -28,6 +29,15 @@ FOLDERS = ["test", "tests", "spec", "features"]
 
 class NotReady(Exception):
     pass
+
+
+class TesterCopy:
+    def __init__(self, root):
+        self.root = root
+        self.started = {}
+
+    def remove(self):
+        shutil.rmtree(self.root, ignore_errors=True)
 
 
 class GitRepo:
@@ -120,9 +130,7 @@ class GitRepo:
         return self.feature_path
 
     def scenario_passes(self, scenario):
-        command = self.tests["run_one"].format(
-            feature=shlex.quote(self.feature_path or ""), scenario=shlex.quote(scenario.name))
-        return self._passes(command)
+        return self.run_one(scenario.name)[0]
 
     def suite_passes(self):
         return self._passes(self.tests["run_all"])
@@ -205,6 +213,54 @@ class GitRepo:
             lines += ["", "Advice:", "", entry["advice"]]
         with path.open("a") as notes:
             notes.write("\n".join(lines) + "\n\n")
+
+    def tester_copy(self):
+        """A plain folder, outside the repository and without git, holding
+        only what [tests] tester_may_read names (the test folders unless it
+        says otherwise) and Mainline's feature file. The tester works there,
+        so the application's source isn't there to read."""
+        copy = TesterCopy(pathlib.Path(tempfile.mkdtemp(prefix="mainline-tester-")))
+        paths = self.tests.get("tester_may_read", list(self.layout.tests))
+        listed = self._git("ls-files", "--cached", "--others", "--exclude-standard", "--", *paths).splitlines()
+        if self.feature_path:
+            listed.append(self.feature_path)
+        for path in dict.fromkeys(listed):
+            source = pathlib.Path(self.root, path)
+            if source.is_file():
+                target = copy.root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+                copy.started[path] = source.read_bytes()
+        return copy
+
+    def copy_back(self, copy):
+        """Brings the tester's changes in the test folders back into the
+        repository, new and deleted files too. Anything else it changed,
+        Mainline's feature file included, stays behind; those paths are
+        returned."""
+        now = {str(path.relative_to(copy.root)): path for path in copy.root.rglob("*") if path.is_file()}
+        changed = [path for path in now if copy.started.get(path) != now[path].read_bytes()]
+        deleted = [path for path in copy.started if path not in now]
+        left_out = []
+        for path in sorted(changed + deleted):
+            if not self.layout.is_test(path) or self.layout.is_feature(path):
+                left_out.append(path)
+                continue
+            target = pathlib.Path(self.root, path)
+            if path in deleted:
+                target.unlink(missing_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(now[path], target)
+        return left_out
+
+    def run_one(self, name):
+        """Runs one scenario in the repository: whether it passed, and
+        everything the command printed."""
+        command = self.tests["run_one"].format(
+            feature=shlex.quote(self.feature_path or ""), scenario=shlex.quote(name))
+        done = subprocess.run(command, check=False, shell=True, cwd=self.root, capture_output=True, text=True)
+        return done.returncode == 0, done.stdout + done.stderr
 
     def stashed(self, message):
         """Whether a stash has exactly this message."""
