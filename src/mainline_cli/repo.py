@@ -10,6 +10,7 @@ committed: Mainline keeps the scenarios, the repository keeps the tests."""
 
 import os
 import pathlib
+import re
 import shlex
 import subprocess
 import tomllib
@@ -75,6 +76,21 @@ class GitRepo:
     def suite_passes(self):
         return self._passes(self.config["suite"])
 
+    def existing_tests_changed(self):
+        """Each test file already in HEAD that has lost or changed a line, with
+        the tests those lines were in. Adding lines changes nothing a test
+        already promises; anything else might."""
+        changed = []
+        for path in self._git("diff", "--name-only", "HEAD").splitlines():
+            if not self.layout.is_test(path):
+                continue
+            removed = _removed_lines(self._git("diff", "-U0", "HEAD", "--", path))
+            if removed:
+                before = self._git("show", f"HEAD:{path}").splitlines()
+                tests = list(dict.fromkeys(_test_around(before, line) for line in removed))
+                changed.append({"file": path, "tests": tests})
+        return changed
+
     def put_away(self, message):
         """Stashes everything the run changed, new files too, so the next run
         starts clean. Mainline's feature files are excluded, so they stay."""
@@ -102,3 +118,36 @@ class GitRepo:
     def _git(self, *args):
         done = subprocess.run(["git", *args], cwd=self.root, capture_output=True, text=True, check=True)
         return done.stdout.strip()
+
+
+HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+")
+TEST_NAMES = [
+    re.compile(r"""^\s*(?:it|test|specify|scenario)\s*\(?\s*(['"`])(.+?)\1"""),
+    re.compile(r"^\s*(?:async\s+)?def\s+(test_\w+)"),
+    re.compile(r"^\s*Scenario(?: Outline)?:\s*(.+?)\s*$"),
+]
+DEFINITION = re.compile(r"^\s*(?:async\s+)?def\s+([\w?!.]+)")
+
+
+def _removed_lines(diff):
+    """The line numbers, in HEAD, of every line a -U0 diff removes."""
+    removed = []
+    for line in diff.splitlines():
+        hunk = HUNK.match(line)
+        if hunk:
+            start, count = int(hunk.group(1)), int(hunk.group(2) if hunk.group(2) is not None else 1)
+            removed.extend(range(start, start + count))
+    return removed
+
+
+def _test_around(lines, number):
+    """The name of the test a line is in, or failing that the method."""
+    method = None
+    for line in reversed(lines[:number]):
+        for pattern in TEST_NAMES:
+            found = pattern.match(line)
+            if found:
+                return found.groups()[-1]
+        if method is None and (found := DEFINITION.match(line)):
+            method = found.group(1)
+    return method or "outside any test"

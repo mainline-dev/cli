@@ -41,8 +41,11 @@ class Runner:
 
     def land(self, story, scenario, feature):
         self.work(self.tester, "tester", story, scenario, feature)
+        if self.changes_existing_tests(story, scenario):
+            return False
         if self.repo.scenario_passes(scenario):
-            self.flag(story, scenario, "steps-pass-before-code")
+            self.flag(story, scenario, "steps-pass-before-code",
+                      f"the steps of '{scenario.name}' pass before any code is written")
             return False
         self.work(self.builder, "builder", story, scenario, feature)
         if not self.repo.scenario_passes(scenario):
@@ -50,6 +53,8 @@ class Runner:
             return False
         if not self.repo.suite_passes():
             self.say(f"Stopped: '{scenario.name}' passes but the full suite fails, so nothing was committed.")
+            return False
+        if self.changes_existing_tests(story, scenario):
             return False
         sha = self.repo.commit_to_trunk(f"[{short_id(story)}] {scenario.name}")
         self.mainline.record(story["id"], "committed", {"scenario": scenario.name, "sha": sha})
@@ -65,9 +70,22 @@ class Runner:
         )
         self.say(f"The {role} worked on '{scenario.name}' with {ran['model']} for ${ran['cost_usd']:.2f}.")
 
-    def flag(self, story, scenario, why):
-        self.say(f"Flagged '{story['title']}': the steps of '{scenario.name}' pass before any code is written.")
-        self.mainline.flag(story["id"], {"scenario": scenario.name, "why": why})
+    def changes_existing_tests(self, story, scenario):
+        """Whether an existing test lost or changed a line, which means the
+        story changes what an existing scenario promises. People decide that,
+        in Mainline, so the run stops."""
+        changed = self.repo.existing_tests_changed()
+        if not changed:
+            return False
+        names = ", ".join(f"'{test}' ({change['file']})" for change in changed for test in change["tests"])
+        self.flag(story, scenario, "changes-existing-scenarios",
+                  f"'{scenario.name}' changes what existing tests promise: {names}. Edit the scenarios in Mainline",
+                  affected=changed)
+        return True
+
+    def flag(self, story, scenario, why, words, **details):
+        self.say(f"Flagged '{story['title']}': {words}.")
+        self.mainline.flag(story["id"], {"scenario": scenario.name, "why": why, **details})
 
 
 def short_id(story):
