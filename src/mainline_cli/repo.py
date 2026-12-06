@@ -11,6 +11,7 @@ the clone's own .git/info/exclude, so git never sees them and they are never
 committed: Mainline keeps the scenarios, the repository keeps the tests."""
 
 import glob
+import json
 import os
 import pathlib
 import re
@@ -111,7 +112,7 @@ class GitRepo:
         return self.feature_path
 
     def place_feature(self, story, feature):
-        self._exclude(self.layout.features.split("/")[0] + "/")
+        self._exclude(".mainline/")
         os.makedirs(os.path.join(self.root, self.layout.features), exist_ok=True)
         self.use_feature(story["id"])
         with open(os.path.join(self.root, self.feature_path), "w") as file:
@@ -162,6 +163,28 @@ class GitRepo:
             if self.layout.is_test(path):
                 for line in pathlib.Path(self.root, path).read_text(errors="replace").splitlines():
                     yield path, line
+
+    def landed(self, message):
+        """Whether trunk has a commit with exactly this message."""
+        return message in self._git("log", self.config["trunk"], "--format=%s").splitlines()
+
+    def remember_story(self, story):
+        os.makedirs(os.path.dirname(self._story_file), exist_ok=True)
+        pathlib.Path(self._story_file).write_text(json.dumps({"id": story["id"], "title": story["title"]}))
+
+    def story_in_progress(self):
+        if not os.path.exists(self._story_file):
+            return None
+        return json.loads(pathlib.Path(self._story_file).read_text())
+
+    def forget_story(self):
+        if os.path.exists(self._story_file):
+            os.remove(self._story_file)
+
+    @property
+    def _story_file(self):
+        self._exclude(".mainline/")
+        return os.path.join(self.root, ".mainline", "story")
 
     def put_away(self, message):
         """Stashes everything the run changed, new files too, so the next run

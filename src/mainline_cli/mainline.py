@@ -2,8 +2,9 @@
 next story handed to an agent, starting it, and reading its feature file.
 
 Mainline has no tool yet that writes to a story's history or flags a story,
-so what the runner would record there it says instead. Both go through
-record() and flag(), so when Mainline has the tools only these change."""
+so what the runner would record there it says instead, and whether a
+scenario is done comes from trunk's log. These go through record(), flag()
+and scenario_landed(), so when Mainline has the tools only these change."""
 
 import asyncio
 import json
@@ -18,9 +19,16 @@ class MainlineRefused(Exception):
 
 
 class Mainline:
-    def __init__(self, connect, say):
+    def __init__(self, connect, say, landed=None):
         self.connect = connect
         self.say = say
+        self.landed = landed or (lambda message: False)
+
+    def scenario_landed(self, story, scenario_name):
+        """Whether the scenario is already done. Mainline has no per-scenario
+        done flag a coding agent can read yet, so trunk's log answers: a
+        commit named for the scenario."""
+        return self.landed(f"[{story['id'][:8].upper()}] {scenario_name}")
 
     def claim(self, remote):
         try:

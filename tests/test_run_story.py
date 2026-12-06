@@ -203,3 +203,38 @@ def test_the_tester_is_briefed_with_the_dsl_steps_before_each_scenario():
 
     assert world.steps_briefed_to("tester") == [["pay_by_card", "pay_by_invoice"]] * 2
     assert world.steps_briefed_to("builder") == []
+
+
+def test_a_scenario_already_on_trunk_is_skipped():
+    world = World()
+    world.story_handed_over(["Pay by card", "Pay by invoice"])
+    world.already_landed("Pay by card")
+
+    world.run()
+
+    assert world.work_done() == [("tester", "Pay by invoice"), ("builder", "Pay by invoice")]
+    assert world.said("'Pay by card' already landed.")
+
+
+def test_a_story_in_progress_is_picked_up_where_it_stopped_not_claimed_again():
+    world = World()
+    world.story_in_progress(["Pay by card", "Pay by invoice"])
+    world.already_landed("Pay by card")
+
+    world.run()
+
+    assert world.claimed() == []
+    assert world.work_done() == [("tester", "Pay by invoice"), ("builder", "Pay by invoice")]
+
+
+def test_a_claimed_story_stays_in_progress_until_every_scenario_lands():
+    stopped = World()
+    stopped.story_handed_over(["Pay by card"])
+    stopped.builder_leaves_it_failing()
+    stopped.run()
+
+    finished = World()
+    finished.story_handed_over(["Pay by card"])
+    finished.run()
+
+    assert (stopped.in_progress(), finished.in_progress()) == (STORY_ID, None)
