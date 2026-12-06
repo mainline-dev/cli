@@ -44,3 +44,15 @@ def test_what_mainline_cant_take_yet_is_said_instead():
 
     assert world.said("features/pay.feature")
     assert world.said("steps-pass-before-code")
+
+
+def test_a_sign_in_that_can_claim_stories_is_ready():
+    assert MainlineWorld().mainline.can_claim()
+
+
+def test_a_sign_in_without_the_claim_tool_is_told_why():
+    world = MainlineWorld()
+    world.fake.server.remove_tool("claim_next_story")
+
+    assert not world.mainline.can_claim()
+    assert world.said("allow coding agents to write")

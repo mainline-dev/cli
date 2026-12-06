@@ -49,10 +49,14 @@ class GitRepo:
             return f"Switch to {self.config['trunk']} first."
         return None
 
+    def use_feature(self, story_id):
+        """The story's feature file, where the runner puts Mainline's copy."""
+        self.feature_path = os.path.join(self.layout.features, f"{story_id[:8].lower()}.feature")
+        return self.feature_path
+
     def place_feature(self, story, feature):
-        folder = os.path.join(self.root, self.layout.features)
-        os.makedirs(folder, exist_ok=True)
-        self.feature_path = os.path.join(self.layout.features, f"{story['id'][:8].lower()}.feature")
+        os.makedirs(os.path.join(self.root, self.layout.features), exist_ok=True)
+        self.use_feature(story["id"])
         with open(os.path.join(self.root, self.feature_path), "w") as file:
             file.write(feature)
         return self.feature_path

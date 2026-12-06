@@ -25,6 +25,9 @@ A team member hands a story to a coding agent from its card in Mainline. Someone
 
 - **Repository settings in `.mainline.toml`.** The commands that run one scenario and the full suite, and where the feature files, step definitions and tests live, differ from repository to repository, so each repository says so in this file.
 - **History goes to the terminal until Mainline can take it.** Mainline has no MCP tool yet that writes to a story's history or flags a story. Until it has, the runner prints what it would record and carries on. Everything it records goes through one function, so moving it into Mainline changes one place.
+- **Signing in through the browser.** As the Claude Code plugin does, by OAuth with the client ID `<server>/oauth/clients/cli.json`, a document each Mainline serves itself. The sign-in is kept in the operating system's keychain, per server, never in a file.
+- **Read-only tools ask too.** Claude Code reads and searches without asking for permission, so `can_use_tool` would never see them. A PreToolUse hook asks the same guard about every tool call, and `can_use_tool` asks again for calls that do ask.
+- **Commits stay local.** The runner commits to trunk in the clone; the person pushes.
 - **Tests run on the host with `uv`.** `uv run pytest` and `uv run ruff check`. Nothing here needs a database, so there is no Docker stack.
 
 ## Consequences

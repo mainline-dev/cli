@@ -39,6 +39,20 @@ class Mainline:
             return None
         return story
 
+    def can_claim(self):
+        """Whether this sign-in is offered the tool that claims a story, which
+        Mainline offers only for teams that allow coding agents to write."""
+        names = asyncio.run(self._tool_names())
+        if "claim_next_story" not in names:
+            self.say("This sign-in can't claim stories. In Mainline, a team owner has to allow coding agents to "
+                     "write, then sign in again with `mainline login`.")
+            return False
+        return True
+
+    async def _tool_names(self):
+        async with Client(self.connect()) as client:
+            return {tool.name for tool in (await client.list_tools()).tools}
+
     def feature_file(self, story_id):
         return self._call("get_feature_file", {"story_id": story_id})
 
