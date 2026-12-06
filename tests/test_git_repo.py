@@ -11,10 +11,15 @@ from mainline_cli.scenarios import Scenario
 
 CONFIG = """
 trunk = "master"
-steps = "features/step_definitions"
-tests = ["features", "test"]
-scenario = "grep -q {scenario} built.txt"
-suite = "test ! -f broken.txt"
+
+[tests]
+acceptance = "test"
+naming = "Name each test exactly as its scenario."
+run_one = "grep -q {scenario} built.txt"
+run_all = "test ! -f broken.txt"
+dsl = ["test/dsl/*.rb"]
+tester_may_edit = ["features/step_definitions"]
+folders = ["features", "test"]
 """
 
 
@@ -92,15 +97,22 @@ def test_it_needs_a_mainline_toml(tmp_path):
 def test_its_layout_is_what_the_guards_keep_each_agent_to(repo):
     layout = GitRepo(repo).layout
 
-    assert (layout.steps, layout.tests) == ("features/step_definitions", ("features", "test"))
+    assert (layout.steps, layout.tests) == (("features/step_definitions",), ("features", "test"))
 
 
-def test_step_definitions_can_be_several_folders(repo):
+def test_what_the_tester_may_edit_can_be_several_folders(repo):
     (repo / ".mainline.toml").write_text(CONFIG.replace(
-        'steps = "features/step_definitions"', 'steps = ["test/acceptance", "test/dsl"]'))
+        'tester_may_edit = ["features/step_definitions"]', 'tester_may_edit = ["test/acceptance", "test/dsl"]'))
     layout = GitRepo(repo).layout
 
     assert (layout.is_steps("test/dsl/mainline_dsl.rb"), layout.is_steps("test/lib/test_x.rb")) == (True, False)
+
+
+def test_it_names_what_its_tests_section_is_missing(repo):
+    (repo / ".mainline.toml").write_text('trunk = "master"\n\n[tests]\nrun_one = "true"\n')
+
+    with pytest.raises(NotReady, match="tests.run_all"):
+        GitRepo(repo)
 
 
 def test_putting_work_away_stashes_it_all_but_keeps_mainlines_feature_file(repo):

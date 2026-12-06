@@ -14,15 +14,18 @@ Add a `.mainline.toml` at the root of the repository:
 
 ```toml
 trunk = "master"                       # the branch scenarios are committed to
-scenario = "bundle exec cucumber {feature} --name {scenario}"   # runs one scenario
-suite = "bundle exec rake"             # runs the full suite
 
-# Optional, with these defaults:
-steps = "features/step_definitions"    # the builder may not change these; a list of folders also works
-tests = ["features", "test", "tests", "spec"]   # all the tester may read or write
+[tests]
+acceptance = "test/acceptance"         # where the tester puts a scenario's test
+naming = "Name each test exactly as its scenario."   # told to the tester word for word
+run_one = "bundle exec cucumber {feature} --name {scenario}"   # runs one scenario
+run_all = "bundle exec rake"           # runs the full suite
+dsl = ["test/dsl/*.rb"]                # the files that define the test DSL's steps
+tester_may_edit = ["features/step_definitions"]   # the tester's files; the builder may not change them
+folders = ["test", "tests", "spec", "features"]   # all test code: the tester may read it, and the runner checks it
 ```
 
-Mainline's feature files go in `.mainline/features/`, which the runner adds to the clone's own `.git/info/exclude`, so they are never committed. In `scenario`, `{feature}` is the feature file's path and `{scenario}` the scenario's name, each already quoted for the shell.
+Mainline's feature files go in `.mainline/features/`, which the runner adds to the clone's own `.git/info/exclude`, so they are never committed. In `run_one`, `{feature}` is the feature file's path and `{scenario}` the scenario's name, each already quoted for the shell.
 
 ## Use it
 
