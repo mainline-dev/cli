@@ -1,0 +1,108 @@
+"""The language the runner's tests speak. A world holds a fake Mainline, fake
+agents and a fake repository, each standing in for something outside the
+runner, and the tests read only what the world says happened."""
+
+from mainline_cli.runner import Runner
+
+STORY_ID = "04be01c9-0000-4000-8000-000000000000"
+
+
+def feature_file(title, scenario_names):
+    lines = [f"Feature: {title}", ""]
+    for name in scenario_names:
+        lines += [
+            f"  Scenario: {name}",
+            "    Given a shopper with a basket",
+            f"    When they {name.lower()}",
+            "    Then the order is paid",
+            "",
+        ]
+    return "\n".join(lines)
+
+
+class FakeMainline:
+    def __init__(self):
+        self.waiting = []
+        self.claimed = []
+        self.recorded = []
+        self.flagged = []
+
+    def hand_over(self, story_id, title, scenario_names):
+        self.waiting.append({"id": story_id, "title": title, "feature": feature_file(title, scenario_names)})
+
+    def claim(self, remote):
+        if not self.waiting:
+            return None
+        story = self.waiting.pop(0)
+        self.claimed.append((story["id"], remote))
+        self._feature = story["feature"]
+        return {"id": story["id"], "title": story["title"]}
+
+    def feature_file(self, story_id):
+        return self._feature
+
+    def record(self, story_id, what, details):
+        self.recorded.append((what, details))
+
+    def flag(self, story_id, reason):
+        self.flagged.append(reason)
+
+
+class FakeRepo:
+    """Passes a scenario once the builder has built it, unless told its
+    steps already pass."""
+
+    remote = "git@github.com:acme/shop.git"
+
+    def __init__(self, work):
+        self.work = work
+        self.passing_before_build = set()
+        self.commits = []
+
+    def scenario_passes(self, scenario):
+        built = ("builder", scenario.name) in self.work
+        return built or scenario.name in self.passing_before_build
+
+    def suite_passes(self):
+        return True
+
+    def commit_to_trunk(self, message):
+        self.commits.append(message)
+        return f"sha{len(self.commits)}"
+
+
+class FakeAgent:
+    def __init__(self, role, work):
+        self.role = role
+        self.work = work
+
+    def work_on(self, story, scenario, feature):
+        self.work.append((self.role, scenario.name))
+        return {"model": "claude-opus-5-5", "cost_usd": 0.0}
+
+
+class World:
+    def __init__(self):
+        self.mainline = FakeMainline()
+        self.work = []
+        self.repo = FakeRepo(self.work)
+        self.output = []
+
+    def story_handed_over(self, scenario_names, title="Shoppers can pay"):
+        self.mainline.hand_over(STORY_ID, title, scenario_names)
+
+    def run(self):
+        runner = Runner(
+            mainline=self.mainline,
+            tester=FakeAgent("tester", self.work),
+            builder=FakeAgent("builder", self.work),
+            repo=self.repo,
+            say=self.output.append,
+        )
+        return runner.run()
+
+    def claimed(self):
+        return [story_id for story_id, _ in self.mainline.claimed]
+
+    def work_done(self):
+        return list(self.work)
