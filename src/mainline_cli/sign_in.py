@@ -13,11 +13,16 @@ from urllib.parse import parse_qs, urlparse
 
 import keyring
 from mcp.client.auth import OAuthClientProvider
+from mcp.client.auth.utils import union_scopes
 from mcp.shared._httpx_utils import create_mcp_http_client
 from mcp.shared.auth import AuthorizationCodeResult, OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
 
 SERVICE = "mainline-cli"
 SCOPES = "mainline:read mainline:write offline_access"
+
+
+class SignInRefused(Exception):
+    pass
 
 
 def client_metadata_url(server_url):
@@ -86,12 +91,21 @@ class LoopbackCallback:
         answer = self.answers[-1]
         self.arrived.clear()
         if "code" not in answer:
-            raise PermissionError(answer.get("error", "Mainline did not sign the CLI in."))
+            raise SignInRefused(answer.get("error", "Mainline did not sign the CLI in."))
         return AuthorizationCodeResult(code=answer["code"], state=answer.get("state"), iss=answer.get("iss"))
 
     def close(self):
         self.server.shutdown()
         self.server.server_close()
+
+
+class AskingToWrite(OAuthClientProvider):
+    """Mainline's challenge names only reading, and the MCP client asks for
+    what the challenge names, so the CLI adds what it needs back in."""
+
+    async def _perform_authorization_code_grant(self):
+        self.context.client_metadata.scope = union_scopes(self.context.client_metadata.scope, SCOPES)
+        return await super()._perform_authorization_code_grant()
 
 
 class SignIn:
@@ -120,7 +134,7 @@ class SignIn:
             grant_types=["authorization_code", "refresh_token"],
             token_endpoint_auth_method="none",
         )
-        return OAuthClientProvider(
+        return AskingToWrite(
             server_url=self.server_url,
             client_metadata=metadata,
             storage=self.storage,

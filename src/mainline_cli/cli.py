@@ -7,6 +7,7 @@
 """
 
 import argparse
+import logging
 import os
 import sys
 
@@ -32,15 +33,38 @@ def parser():
     return parse
 
 
-def main(argv=None, env=None, cwd=None, say=print):
+def main(argv=None, env=None, cwd=None, say=print, sign_in=None):
+    from mainline_cli.sign_in import SignIn, SignInRefused
+
     args = parser().parse_args(sys.argv[1:] if argv is None else argv)
+    args.sign_in = sign_in or SignIn
     env = os.environ if env is None else env
     cwd = os.getcwd() if cwd is None else cwd
+    logging.getLogger("mcp").addHandler(logging.NullHandler())
+    logging.getLogger("mcp").propagate = False
     try:
         return COMMANDS[args.command](args, env, cwd, say)
     except NotReady as problem:
         say(str(problem))
         return 2
+    except BaseException as error:
+        refused = _found(error, SignInRefused)
+        if refused is None:
+            raise
+        say(f"Mainline didn't sign the CLI in ({refused}), so nothing was kept.")
+        return 1
+
+
+def _found(error, kind):
+    """The error of this kind, even inside the exception groups the MCP
+    client raises."""
+    if isinstance(error, kind):
+        return error
+    for inner in getattr(error, "exceptions", ()):
+        found = _found(inner, kind)
+        if found is not None:
+            return found
+    return None
 
 
 def login(args, env, cwd, say):
@@ -106,9 +130,7 @@ def check_red(args, env, cwd, say):
 
 
 def signed_in(args, say):
-    from mainline_cli.sign_in import SignIn
-
-    return SignIn(args.server, say)
+    return args.sign_in(args.server, say)
 
 
 COMMANDS = {"login": login, "run": run, "scenarios": scenarios, "check-red": check_red}

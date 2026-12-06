@@ -54,3 +54,36 @@ def test_the_browser_comes_back_to_a_page_on_this_computer():
 
 def test_the_cli_is_identified_by_the_document_its_mainline_serves():
     assert client_metadata_url("https://mainline.dev/mcp") == "https://mainline.dev/oauth/clients/cli.json"
+
+
+def test_signing_in_asks_to_write_though_mainlines_challenge_asks_only_to_read():
+    from urllib.parse import parse_qs, urlparse
+
+    from mcp.shared.auth import OAuthClientInformationFull
+
+    from mainline_cli.sign_in import SignIn, SignInRefused
+
+    sent_to = []
+
+    async def opened(url):
+        sent_to.append(url)
+
+    sign_in = SignIn("https://mainline.dev/mcp", say=lambda line: None, keychain=MemoryKeychain())
+    provider = sign_in._provider()
+    provider.context.redirect_handler = opened
+    provider.context.client_info = OAuthClientInformationFull(
+        client_id="https://mainline.dev/oauth/clients/cli.json", redirect_uris=[sign_in.callback.redirect_uri])
+    provider.context.client_metadata.scope = "mainline:read"  # as Mainline's 401 challenge leaves it
+
+    async def refused():
+        raise SignInRefused("access_denied")
+
+    provider.context.callback_handler = refused
+    try:
+        asyncio.run(provider._perform_authorization_code_grant())
+    except SignInRefused:
+        pass
+    sign_in.close()
+
+    asked = parse_qs(urlparse(sent_to[0]).query)["scope"][0].split()
+    assert set(asked) == {"mainline:read", "mainline:write", "offline_access"}

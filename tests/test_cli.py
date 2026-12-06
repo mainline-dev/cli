@@ -43,3 +43,30 @@ def test_check_red_passes_only_while_a_scenario_fails(tmp_path):
 
     assert run(["check-red", "04be01c9-d99e", "Pay by invoice"], env={}, cwd=tmp_path)[0] == 0
     assert run(["check-red", "04be01c9-d99e", "Pay by card"], env={}, cwd=tmp_path)[0] == 1
+
+
+class RefusedSignIn:
+    """A sign-in the person denies in the browser, which reaches the CLI as
+    the MCP client raises it: inside an exception group."""
+
+    def __init__(self, server_url, say):
+        from mainline_cli.sign_in import KeychainStorage
+
+        self.storage = KeychainStorage(server_url)
+
+    def connect(self):
+        from mainline_cli.sign_in import SignInRefused
+
+        raise BaseExceptionGroup("unhandled errors in a TaskGroup", [SignInRefused("access_denied")])
+
+    def close(self):
+        pass
+
+
+def test_a_denied_sign_in_is_one_plain_line(tmp_path):
+    said = []
+    code = main(["login"], env={}, cwd=str(tmp_path), say=said.append, sign_in=RefusedSignIn)
+
+    assert code == 1
+    assert len(said) == 1
+    assert "access_denied" in said[0]
