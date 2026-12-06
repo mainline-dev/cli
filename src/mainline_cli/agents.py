@@ -21,7 +21,9 @@ from claude_agent_sdk import (
 from mainline_cli.guards import ToolGuard
 
 TESTER = """You are the tester. Write the step definitions and any test code this one scenario needs, from the \
-scenario's words alone. You cannot read the application's source, only the tests and feature files. Do not change \
+scenario's words alone. You cannot read the application's source, only the tests and feature files: read, search \
+and list them with Read, Grep and Glob, giving paths from the repository root. Your shell runs only `{scenario}` and \
+`{suite}`, each on its own. Do not change \
 the feature file: it comes from Mainline. When you are done, run the scenario with `{scenario}` and check it fails \
 because the behaviour is missing, never because of a typo, a missing require or broken setup. Do not write \
 application code and do not commit."""
