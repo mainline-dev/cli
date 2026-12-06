@@ -32,6 +32,10 @@ class FakeMainline:
         self.recorded = []
         self.flagged = []
         self.landed = set()
+        self.stashed_scenarios = set()
+
+    def scenario_stashed(self, story, scenario_name):
+        return scenario_name in self.stashed_scenarios
 
     def scenario_landed(self, story, scenario_name):
         return scenario_name in self.landed
@@ -209,6 +213,13 @@ class World:
     def story_in_progress(self, scenario_names, title="Shoppers can pay"):
         self.mainline.resume(STORY_ID, title, scenario_names)
         self.repo.current = {"id": STORY_ID, "title": title}
+
+    def already_stashed(self, scenario_name):
+        self.mainline.stashed_scenarios.add(scenario_name)
+
+    def status(self):
+        return Runner(mainline=self.mainline, tester=self.tester, builder=self.builder, repo=self.repo,
+                      say=self.output.append).status()
 
     def in_progress(self):
         return self.repo.current["id"] if self.repo.current else None
@@ -395,7 +406,8 @@ class MainlineWorld:
 
         self.fake = FakeMainlineServer()
         self.output = []
-        self.mainline = Mainline(connect=lambda: self.fake.server, say=self.output.append)
+        self.log = []
+        self.mainline = Mainline(connect=lambda: self.fake.server, say=self.output.append, detail=self.log.append)
 
     def story_handed_over(self, title="Shoppers can pay"):
         self.fake.hand_over(title)
@@ -408,3 +420,6 @@ class MainlineWorld:
 
     def said(self, words):
         return any(words in line for line in self.output)
+
+    def logged(self, words):
+        return any(words in line for line in self.log)

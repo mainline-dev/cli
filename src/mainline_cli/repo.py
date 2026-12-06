@@ -168,6 +168,16 @@ class GitRepo:
         """Whether trunk has a commit with exactly this message."""
         return message in self._git("log", self.config["trunk"], "--format=%s").splitlines()
 
+    def stashed(self, message):
+        """Whether a stash has exactly this message."""
+        subjects = self._git("stash", "list", "--format=%s").splitlines()
+        return any(subject == message or subject.endswith(f": {message}") for subject in subjects)
+
+    def run_log(self, started):
+        """Where a run started at this time keeps its log, which git never sees."""
+        self._exclude(".mainline/")
+        return os.path.join(self.root, ".mainline", "runs", f"{started:%Y-%m-%dT%H-%M-%S}.log")
+
     def remember_story(self, story):
         os.makedirs(os.path.dirname(self._story_file), exist_ok=True)
         pathlib.Path(self._story_file).write_text(json.dumps({"id": story["id"], "title": story["title"]}))

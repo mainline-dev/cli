@@ -19,10 +19,12 @@ class MainlineRefused(Exception):
 
 
 class Mainline:
-    def __init__(self, connect, say, landed=None):
+    def __init__(self, connect, say, landed=None, stashed=None, detail=None):
         self.connect = connect
         self.say = say
+        self.detail = detail or say
         self.landed = landed or (lambda message: False)
+        self.stashed = stashed or (lambda message: False)
 
     def scenario_landed(self, story, scenario_name):
         """Whether the scenario is already done. Mainline has no per-scenario
@@ -66,11 +68,16 @@ class Mainline:
         story = json.loads(self._call("get_story", {"story_id": story_id}))
         return {"id": story["id"], "title": story["title"]}
 
+    def scenario_stashed(self, story, scenario_name):
+        """Whether a stopped run left the scenario's work stashed. Until
+        Mainline's history says, the stash names answer."""
+        return self.stashed(f"mainline: {story['id'][:8].upper()} / {scenario_name}")
+
     def feature_file(self, story_id):
         return self._call("get_feature_file", {"story_id": story_id})
 
     def record(self, story_id, what, details):
-        self.say(f"{UNRECORDED} {what} {json.dumps(details)}")
+        self.detail(f"{UNRECORDED} {what} {json.dumps(details)}")
 
     def flag(self, story_id, reason):
         self.say(f"{UNRECORDED} flag {json.dumps(reason)}")

@@ -34,9 +34,13 @@ mainline login                     # sign in to Mainline in the browser, once
 export ANTHROPIC_API_KEY=...       # read from the environment only, never stored
 mainline run                       # claim the next story handed to an agent, and work through it
 mainline run --model claude-fable-5-2
+mainline run --verbose             # also show the agents' full text as they work
+mainline status                    # each scenario of the story in progress: landed, stashed or not started
 ```
 
-`mainline run` starts only on trunk with nothing uncommitted. It prints what each agent run cost, and the total.
+A run shows one line per event. The agents' full text goes in `.mainline/runs/<time>.log`, which git never sees. A run that stops stashes its changes as `mainline: <short id> / <scenario>`, and the next `mainline run` picks the story up where it stopped, skipping scenarios already on trunk. `mainline run --story <id>` picks up a story claimed some other way.
+
+`mainline run` starts only on trunk with nothing uncommitted, and only once everything `[tests]` names is there. It prints what each agent run cost, and the total.
 
 For GitHub Actions and other scripts:
 
