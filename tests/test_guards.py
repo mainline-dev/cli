@@ -43,9 +43,12 @@ def test_the_builder_cant_change_the_tests_through_the_shell():
     assert tries("builder", "Bash", {"command": "bundle exec rake"})[0] == "allowed"
 
 
-def test_the_tester_reads_no_source_through_the_shell():
+def test_the_testers_shell_runs_only_the_repositorys_own_commands():
     assert tries("tester", "Bash", {"command": "cat lib/checkout.rb"})[0] == "refused"
-    assert tries("tester", "Bash", {"command": "bundle exec cucumber features/pay.feature"})[0] == "allowed"
+    assert guarded("tester", "ls test") == "refused"
+    assert guarded("tester", "find test -name '*.rb'") == "refused"
+    assert guarded("tester", "bundle exec cucumber features/pay.feature") == "refused"
+    assert guarded("tester", "scripts/scenario_test.sh 'Pay by card'") == "allowed"
 
 
 def test_no_agent_hands_work_to_a_subagent():

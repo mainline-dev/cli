@@ -1,6 +1,7 @@
 """What each agent may touch. The tester reads and searches only the tests
 and feature files, and writes only tests, so it writes steps from the
-scenario rather than from the code. The builder may not change feature files
+scenario rather than from the code; its shell runs only the repository's own
+scenario and suite commands. The builder may not change feature files
 or step definitions, so it can't make a scenario pass by changing it. Every
 path is resolved against the repository first, so ../ can't get round either
 rule, and a shell command is checked for the paths it names. Each refusal is
@@ -134,10 +135,8 @@ class ToolGuard:
                 return "The tester writes steps and tests, never feature files or code."
             return None
         if tool_name == "Bash":
-            for path in _paths_in(tool_input.get("command", "")):
-                rel = layout.relative(path)
-                if rel is None or not layout.is_test(rel):
-                    return only_tests
+            return "The tester's shell runs only the repository's scenario and suite commands. " \
+                   "Read, search and list files with Read, Grep and Glob, under the tests and feature files."
         return None
 
     def _builder(self, tool_name, tool_input):
