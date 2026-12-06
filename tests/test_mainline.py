@@ -1,0 +1,46 @@
+"""The runner reaches Mainline only through the MCP tools any coding agent
+would use."""
+
+from dsl import STORY_ID, MainlineWorld
+
+
+def test_claiming_takes_the_waiting_story_and_starts_it():
+    world = MainlineWorld()
+    world.story_handed_over("Shoppers can pay")
+
+    story = world.claim()
+
+    assert (story["id"], story["title"]) == (STORY_ID, "Shoppers can pay")
+    assert world.started() == [STORY_ID]
+
+
+def test_nothing_is_claimed_when_nothing_is_waiting():
+    world = MainlineWorld()
+
+    assert world.claim() is None
+    assert world.said("No story is waiting")
+    assert world.started() == []
+
+
+def test_mainlines_refusal_is_passed_on():
+    world = MainlineWorld()
+    world.story_handed_over()
+
+    assert world.claim(remote="git@github.com:someone/else.git") is None
+    assert world.said("No team's GitHub app can see that repo.")
+
+
+def test_the_feature_file_comes_from_mainline():
+    world = MainlineWorld()
+
+    assert world.mainline.feature_file(STORY_ID).startswith("Feature: Shoppers can pay")
+
+
+def test_what_mainline_cant_take_yet_is_said_instead():
+    world = MainlineWorld()
+
+    world.mainline.record(STORY_ID, "refused", {"role": "builder", "tool": "Edit", "path": "features/pay.feature"})
+    world.mainline.flag(STORY_ID, {"scenario": "Pay by card", "why": "steps-pass-before-code"})
+
+    assert world.said("features/pay.feature")
+    assert world.said("steps-pass-before-code")
