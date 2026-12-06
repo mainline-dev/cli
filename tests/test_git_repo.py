@@ -101,3 +101,16 @@ def test_step_definitions_can_be_several_folders(repo):
     layout = GitRepo(repo).layout
 
     assert (layout.is_steps("test/dsl/mainline_dsl.rb"), layout.is_steps("test/lib/test_x.rb")) == (True, False)
+
+
+def test_putting_work_away_stashes_it_all_but_keeps_mainlines_feature_file(repo):
+    git_repo = GitRepo(repo)
+    feature = git_repo.place_feature({"id": "04be01c9-d99e"}, "Feature: from Mainline\n")
+    (repo / "built.txt").write_text("half done\n")
+    (repo / "new_test.rb").write_text("it 'works'\n")
+
+    git_repo.put_away("mainline: 04BE01C9 / Pay by card")
+
+    assert git(repo, "status", "--porcelain") == ""
+    assert git(repo, "stash", "list", "--format=%s").endswith("mainline: 04BE01C9 / Pay by card")
+    assert (repo / feature).exists()

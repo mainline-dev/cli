@@ -121,3 +121,26 @@ def test_with_nothing_waiting_the_runner_leaves_mainlines_reason_to_stand_alone(
 
     assert world.claimed() == []
     assert world.output == []
+
+
+def test_a_stopped_run_puts_its_work_away_so_the_next_run_starts_clean():
+    for stop in ("steps_already_pass", "builder_leaves_it_failing", "suite_is_red"):
+        world = World()
+        world.story_handed_over(["Pay by card"])
+        if stop == "steps_already_pass":
+            world.steps_already_pass("Pay by card")
+        else:
+            getattr(world, stop)()
+
+        world.run()
+
+        assert world.put_away() == ["mainline: 04BE01C9 / Pay by card"], stop
+
+
+def test_a_run_that_lands_everything_puts_nothing_away():
+    world = World()
+    world.story_handed_over(["Pay by card"])
+
+    world.run()
+
+    assert world.put_away() == []
