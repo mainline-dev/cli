@@ -73,7 +73,8 @@ class Runner:
         if problem:
             self.say(f"Stopped before the tester: {problem}")
             return False
-        self.work(self.tester, "tester", story, scenario, feature, brief=self.repo.tester_brief())
+        reasons = self.work(self.tester, "tester", story, scenario, feature,
+                            brief=self.repo.tester_brief()).get("changed_tests", [])
         if self.changes_existing_tests(story, scenario) or self.weakens_tests(story, scenario):
             return False
         if self.repo.scenario_passes(scenario):
@@ -89,10 +90,21 @@ class Runner:
             return False
         if self.changes_existing_tests(story, scenario) or self.weakens_tests(story, scenario):
             return False
+        changed_tests, advice = self.changed_tests(reasons), self.repo.advice()
         sha = self.repo.commit_to_trunk(f"[{short_id(story)}] {scenario.name}")
         self.mainline.record(story["id"], "committed", {"scenario": scenario.name, "sha": sha})
         self.say(f"Committed '{scenario.name}' to trunk as {sha}.")
+        entry = {"scenario": scenario.name, "sha": sha, "changed_tests": changed_tests, "advice": advice}
+        self.repo.note_walkthrough(story, entry)
+        self.mainline.record(story["id"], "walkthrough", entry)
         return True
+
+    def changed_tests(self, reasons):
+        """Every existing test that gained lines, from the diff so none is
+        missed, each with the tester's reason for it."""
+        why = {(reason["file"], reason["test"]): reason["reason"] for reason in reasons}
+        return [{"file": change["file"], "test": test, "reason": why.get((change["file"], test), "no reason given")}
+                for change in self.repo.existing_tests_extended() for test in change["tests"]]
 
     def work(self, agent, role, story, scenario, feature, **brief):
         ran = agent.work_on(story, scenario, feature, **brief)
@@ -102,6 +114,7 @@ class Runner:
             {"role": role, "scenario": scenario.name, "model": ran["model"], "cost_usd": ran["cost_usd"]},
         )
         self.say(f"The {role} worked on '{scenario.name}' with {ran['model']} for ${ran['cost_usd']:.2f}.")
+        return ran
 
     def changes_existing_tests(self, story, scenario):
         """Whether an existing test lost or changed a line, which means the

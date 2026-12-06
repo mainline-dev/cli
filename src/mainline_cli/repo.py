@@ -168,6 +168,44 @@ class GitRepo:
         """Whether trunk has a commit with exactly this message."""
         return message in self._git("log", self.config["trunk"], "--format=%s").splitlines()
 
+    def existing_tests_extended(self):
+        """Each test file already in HEAD that gained lines, with the tests
+        the new lines are in, for the walkthrough."""
+        extended = []
+        for path in self._git("diff", "--name-only", "HEAD").splitlines():
+            if not self.layout.is_test(path):
+                continue
+            added = _added_lines(self._git("diff", "-U0", "HEAD", "--", path))
+            if added:
+                now = pathlib.Path(self.root, path).read_text(errors="replace").splitlines()
+                extended.append({"file": path, "tests": list(dict.fromkeys(_test_around(now, n) for n in added))})
+        return extended
+
+    def advice(self):
+        """What the [tests] advice command says, such as Slopbouncer's
+        findings, for a person to read. Never a gate."""
+        command = self.tests.get("advice")
+        if not command:
+            return None
+        done = subprocess.run(command, check=False, shell=True, cwd=self.root, capture_output=True, text=True)
+        return (done.stdout + done.stderr).strip() or None
+
+    def note_walkthrough(self, story, entry):
+        """Adds a landed scenario to the story's walkthrough notes, which git
+        never sees: the existing tests it changed, why, and any advice."""
+        self._exclude(".mainline/")
+        path = pathlib.Path(self.root, ".mainline", "walkthrough", f"{story['id'][:8].upper()}.md")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lines = [] if path.exists() else [f"# {story['title']}", ""]
+        lines += [f"## {entry['scenario']} ({entry['sha']})", "", "Existing tests changed:"]
+        lines += [f"- {change['file']}: {change['test']}: {change['reason']}" for change in entry["changed_tests"]]
+        if not entry["changed_tests"]:
+            lines.append("- None")
+        if entry.get("advice"):
+            lines += ["", "Advice:", "", entry["advice"]]
+        with path.open("a") as notes:
+            notes.write("\n".join(lines) + "\n\n")
+
     def stashed(self, message):
         """Whether a stash has exactly this message."""
         subjects = self._git("stash", "list", "--format=%s").splitlines()
@@ -226,6 +264,7 @@ class GitRepo:
 
 
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+")
+ADDED_HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
 TEST_NAMES = [
     re.compile(r"""^\s*(?:it|test|specify|scenario)\s*\(?\s*(['"`])(.+?)\1"""),
     re.compile(r"^\s*(?:async\s+)?def\s+(test_\w+)"),
@@ -243,6 +282,17 @@ def _removed_lines(diff):
             start, count = int(hunk.group(1)), int(hunk.group(2) if hunk.group(2) is not None else 1)
             removed.extend(range(start, start + count))
     return removed
+
+
+def _added_lines(diff):
+    """The line numbers, in the working tree, of every line a -U0 diff adds."""
+    added = []
+    for line in diff.splitlines():
+        hunk = ADDED_HUNK.match(line)
+        if hunk:
+            start, count = int(hunk.group(1)), int(hunk.group(2) if hunk.group(2) is not None else 1)
+            added.extend(range(start, start + count))
+    return added
 
 
 def _test_around(lines, number):
