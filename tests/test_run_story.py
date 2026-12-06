@@ -112,3 +112,12 @@ def test_nothing_is_claimed_in_a_repo_that_is_not_ready():
 
     assert world.claimed() == []
     assert world.said("Commit or put away your changes first.")
+
+
+def test_with_nothing_waiting_the_runner_leaves_mainlines_reason_to_stand_alone():
+    world = World()
+
+    world.run()
+
+    assert world.claimed() == []
+    assert world.output == []
