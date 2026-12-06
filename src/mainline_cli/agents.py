@@ -46,9 +46,9 @@ class ClaudeAgent:
                                commands=commands)
         self.client = client or ClaudeSDKClient
 
-    def work_on(self, story, scenario, feature):
+    def work_on(self, story, scenario, feature, brief=None):
         self.story_id = story["id"]
-        return asyncio.run(self._work(story, scenario, feature))
+        return asyncio.run(self._work(story, scenario, feature, brief))
 
     def options(self):
         role_prompt = (TESTER if self.role == "tester" else BUILDER).format(**self.commands)
@@ -69,10 +69,10 @@ class ClaudeAgent:
                                            "permissionDecisionReason": decision.message}}
         return {}
 
-    async def _work(self, story, scenario, feature):
+    async def _work(self, story, scenario, feature, brief=None):
         model, cost = self.model, 0.0
         async with self.client(options=self.options()) as claude:
-            await claude.query(self._prompt(story, scenario, feature))
+            await claude.query(self._prompt(story, scenario, feature) + _brief(brief))
             async for message in claude.receive_response():
                 if isinstance(message, AssistantMessage):
                     model = message.model or model
@@ -88,3 +88,22 @@ class ClaudeAgent:
     def _prompt(self, story, scenario, feature):
         return (f"Story: {story['title']}\n\nThe whole feature file, from Mainline:\n\n{feature}\n\n"
                 f"Work on this scenario only:\n\n{scenario.text}\n")
+
+
+def _brief(brief):
+    """What the repository tells the tester: where the test goes, how it is
+    named, what it may edit, and the steps its test DSL already has."""
+    if not brief:
+        return ""
+    lines = ["", "How this repository's tests work:"]
+    if brief.get("acceptance"):
+        lines.append(f"- Put the scenario's test in {brief['acceptance']}.")
+    if brief.get("naming"):
+        lines.append(f"- {brief['naming']}")
+    if brief.get("tester_may_edit"):
+        lines.append(f"- You may edit only: {', '.join(brief['tester_may_edit'])}.")
+    lines.append("- An existing test may only gain lines. Removing or changing a line in one stops the run.")
+    if brief.get("dsl_steps"):
+        lines.append("- The test DSL's steps. Use these before writing new ones:")
+        lines += [f"    {step}" for step in brief["dsl_steps"]]
+    return "\n".join(lines) + "\n"
