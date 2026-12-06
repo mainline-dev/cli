@@ -245,7 +245,7 @@ class AgentWorld:
         self.scenario = scenarios_in(feature_file("Shoppers can pay", ["Pay by card"]))[0]
         self.agent = ClaudeAgent(role, Layout.default("/repo"), model="claude-opus-5-5",
                                  commands={"scenario": "bundle exec cucumber", "suite": "bundle exec rake"},
-                                 record=lambda what, details: self.recorded.append((what, details)),
+                                 record=lambda story_id, what, details: self.recorded.append((what, details)),
                                  say=lambda line: None, client=self.claude)
 
     def run(self):

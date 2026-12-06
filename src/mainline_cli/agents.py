@@ -38,10 +38,13 @@ class ClaudeAgent:
         self.model = model
         self.commands = commands
         self.say = say
-        self.guard = ToolGuard(role, layout, record)
+        self.record = record
+        self.story_id = None
+        self.guard = ToolGuard(role, layout, lambda what, details: self.record(self.story_id, what, details))
         self.client = client or ClaudeSDKClient
 
     def work_on(self, story, scenario, feature):
+        self.story_id = story["id"]
         return asyncio.run(self._work(story, scenario, feature))
 
     def options(self):

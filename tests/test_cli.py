@@ -1,0 +1,45 @@
+"""The mainline command."""
+
+import subprocess
+
+from mainline_cli.cli import main
+
+CONFIG = """
+trunk = "master"
+scenario = "grep -q {scenario} built.txt"
+suite = "true"
+"""
+
+
+def run(argv, env, cwd):
+    said = []
+    code = main(argv, env=env, cwd=str(cwd), say=said.append)
+    return code, "\n".join(said)
+
+
+def git_repo(path):
+    subprocess.run(["git", "init", "-q", "-b", "master"], cwd=path, check=True)
+    (path / ".mainline.toml").write_text(CONFIG)
+    (path / "built.txt").write_text("Pay by card\n")
+
+
+def test_run_needs_an_api_key_in_the_environment(tmp_path):
+    code, said = run(["run"], env={}, cwd=tmp_path)
+
+    assert code == 2
+    assert "ANTHROPIC_API_KEY" in said
+
+
+def test_the_api_key_is_never_said(tmp_path):
+    code, said = run(["run"], env={"ANTHROPIC_API_KEY": "sk-ant-secret-123"}, cwd=tmp_path)
+
+    assert code == 2
+    assert ".mainline.toml" in said
+    assert "sk-ant-secret-123" not in said
+
+
+def test_check_red_passes_only_while_a_scenario_fails(tmp_path):
+    git_repo(tmp_path)
+
+    assert run(["check-red", "04be01c9-d99e", "Pay by invoice"], env={}, cwd=tmp_path)[0] == 0
+    assert run(["check-red", "04be01c9-d99e", "Pay by card"], env={}, cwd=tmp_path)[0] == 1
