@@ -95,3 +95,11 @@ def test_its_layout_is_what_the_guards_keep_each_agent_to(repo):
     layout = GitRepo(repo).layout
 
     assert (layout.steps, layout.tests) == ("features/step_definitions", ("features", "test"))
+
+
+def test_step_definitions_can_be_several_folders(repo):
+    (repo / ".mainline.toml").write_text(CONFIG.replace(
+        'steps = "features/step_definitions"', 'steps = ["test/acceptance", "test/dsl"]'))
+    layout = GitRepo(repo).layout
+
+    assert (layout.is_steps("test/dsl/mainline_dsl.rb"), layout.is_steps("test/lib/test_x.rb")) == (True, False)

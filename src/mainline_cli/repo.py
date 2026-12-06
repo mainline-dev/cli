@@ -30,10 +30,11 @@ class GitRepo:
         missing = [key for key in NEEDED if key not in self.config]
         if missing:
             raise NotReady(f"{CONFIG} needs {', '.join(missing)}.")
+        steps = self.config.get("steps", "features/step_definitions")
         self.layout = Layout(
             root=self.root,
             features=self.config.get("features", "features"),
-            steps=self.config.get("steps", "features/step_definitions"),
+            steps=steps if isinstance(steps, str) else tuple(steps),
             tests=tuple(self.config.get("tests", ["features", "test", "tests", "spec"])),
         )
         self.feature_path = None

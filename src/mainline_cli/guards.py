@@ -25,7 +25,7 @@ GLOB_CHARS = re.compile(r"[*?\[{]")
 class Layout:
     root: str
     features: str = "features"
-    steps: str = "features/step_definitions"
+    steps: str | tuple = "features/step_definitions"
     tests: tuple = ("features", "test", "tests", "spec")
 
     @classmethod
@@ -43,7 +43,8 @@ class Layout:
         return rel.endswith(".feature")
 
     def is_steps(self, rel):
-        return _within(rel, self.steps)
+        folders = (self.steps,) if isinstance(self.steps, str) else self.steps
+        return any(_within(rel, folder) for folder in folders)
 
     def is_test(self, rel):
         return any(_within(rel, folder) for folder in self.tests)
