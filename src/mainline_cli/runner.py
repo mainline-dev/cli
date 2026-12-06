@@ -25,7 +25,6 @@ class Runner:
             return None
         story = self.mainline.claim(self.repo.remote)
         if story is None:
-            self.say("No story is waiting for a coding agent.")
             return None
         self.say(f"Claimed '{story['title']}'.")
         feature = self.mainline.feature_file(story["id"])
