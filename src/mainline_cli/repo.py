@@ -1,10 +1,15 @@
 """The repository the runner works in, as its .mainline.toml describes it:
-where the feature files and step definitions are, which folders hold tests,
+where the step definitions are, which folders hold tests,
 the command that runs one scenario, the one that runs the full suite, and
 which branch is trunk. In the scenario command, {feature} is the feature
-file's path and {scenario} the scenario's name, each quoted for the shell."""
+file's path and {scenario} the scenario's name, each quoted for the shell.
+
+Mainline's feature files go in .mainline/features, which the runner adds to
+the clone's own .git/info/exclude, so git never sees them and they are never
+committed: Mainline keeps the scenarios, the repository keeps the tests."""
 
 import os
+import pathlib
 import shlex
 import subprocess
 import tomllib
@@ -33,7 +38,6 @@ class GitRepo:
         steps = self.config.get("steps", "features/step_definitions")
         self.layout = Layout(
             root=self.root,
-            features=self.config.get("features", "features"),
             steps=steps if isinstance(steps, str) else tuple(steps),
             tests=tuple(self.config.get("tests", ["features", "test", "tests", "spec"])),
         )
@@ -56,6 +60,7 @@ class GitRepo:
         return self.feature_path
 
     def place_feature(self, story, feature):
+        self._exclude(self.layout.features.split("/")[0] + "/")
         os.makedirs(os.path.join(self.root, self.layout.features), exist_ok=True)
         self.use_feature(story["id"])
         with open(os.path.join(self.root, self.feature_path), "w") as file:
@@ -76,6 +81,14 @@ class GitRepo:
         self._git("add", "-A")
         self._git("commit", "-q", "-m", message)
         return self._git("rev-parse", "--short", "HEAD")
+
+    def _exclude(self, pattern):
+        exclude = os.path.join(self.root, self._git("rev-parse", "--git-path", "info/exclude"))
+        os.makedirs(os.path.dirname(exclude), exist_ok=True)
+        kept = pathlib.Path(exclude).read_text().splitlines() if os.path.exists(exclude) else []
+        if pattern not in kept:
+            with open(exclude, "a") as file:
+                file.write(("\n" if kept and kept[-1] else "") + pattern + "\n")
 
     def _passes(self, command):
         return subprocess.run(command, check=False, shell=True, cwd=self.root, capture_output=True).returncode == 0

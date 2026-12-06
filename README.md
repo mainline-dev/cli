@@ -18,12 +18,11 @@ scenario = "bundle exec cucumber {feature} --name {scenario}"   # runs one scena
 suite = "bundle exec rake"             # runs the full suite
 
 # Optional, with these defaults:
-features = "features"                  # where Mainline's feature files go
 steps = "features/step_definitions"    # the builder may not change these; a list of folders also works
 tests = ["features", "test", "tests", "spec"]   # all the tester may read or write
 ```
 
-In `scenario`, `{feature}` is the feature file's path and `{scenario}` the scenario's name, each already quoted for the shell.
+Mainline's feature files go in `.mainline/features/`, which the runner adds to the clone's own `.git/info/exclude`, so they are never committed. In `scenario`, `{feature}` is the feature file's path and `{scenario}` the scenario's name, each already quoted for the shell.
 
 ## Use it
 
