@@ -69,6 +69,10 @@ class FakeRepo:
         self.problem = None
         self.stashed = []
         self.changes_by = {}
+        self.weakened = []
+
+    def weakened_tests(self):
+        return list(self.weakened)
 
     def existing_tests_changed(self):
         return [change for role, change in self.changes_by.items() if (role, self._last()) in self.work]
@@ -158,6 +162,9 @@ class World:
 
     def builder_changes_existing_tests(self, change):
         self.repo.changes_by["builder"] = change
+
+    def tester_weakens_a_test(self, found):
+        self.repo.weakened.append(found)
 
     def flags(self):
         return list(self.mainline.flagged)

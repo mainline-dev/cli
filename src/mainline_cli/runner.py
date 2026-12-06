@@ -41,7 +41,7 @@ class Runner:
 
     def land(self, story, scenario, feature):
         self.work(self.tester, "tester", story, scenario, feature)
-        if self.changes_existing_tests(story, scenario):
+        if self.changes_existing_tests(story, scenario) or self.weakens_tests(story, scenario):
             return False
         if self.repo.scenario_passes(scenario):
             self.flag(story, scenario, "steps-pass-before-code",
@@ -54,7 +54,7 @@ class Runner:
         if not self.repo.suite_passes():
             self.say(f"Stopped: '{scenario.name}' passes but the full suite fails, so nothing was committed.")
             return False
-        if self.changes_existing_tests(story, scenario):
+        if self.changes_existing_tests(story, scenario) or self.weakens_tests(story, scenario):
             return False
         sha = self.repo.commit_to_trunk(f"[{short_id(story)}] {scenario.name}")
         self.mainline.record(story["id"], "committed", {"scenario": scenario.name, "sha": sha})
@@ -81,6 +81,17 @@ class Runner:
         self.flag(story, scenario, "changes-existing-scenarios",
                   f"'{scenario.name}' changes what existing tests promise: {names}. Edit the scenarios in Mainline",
                   affected=changed)
+        return True
+
+    def weakens_tests(self, story, scenario):
+        """Whether a line added to the tests switches one off or asserts
+        nothing, which no scenario needs."""
+        found = self.repo.weakened_tests()
+        if not found:
+            return False
+        lines = "; ".join(f"{item['file']}: {item['line']} ({item['why']})" for item in found)
+        self.flag(story, scenario, "weakened-test", f"a test was switched off or asserts nothing: {lines}",
+                  lines=found)
         return True
 
     def flag(self, story, scenario, why, words, **details):

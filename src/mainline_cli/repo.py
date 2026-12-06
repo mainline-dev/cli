@@ -91,6 +91,28 @@ class GitRepo:
                 changed.append({"file": path, "tests": tests})
         return changed
 
+    def weakened_tests(self):
+        """Lines added to test files, new files included, that switch a test
+        off or assert nothing: skip, pending, xit, a bare return, or an
+        assertion that is always true."""
+        found = []
+        for path, line in self._added_test_lines():
+            why = _weakens(line)
+            if why:
+                found.append({"file": path, "line": line.strip(), "why": why})
+        return found
+
+    def _added_test_lines(self):
+        for path in self._git("diff", "--name-only", "HEAD").splitlines():
+            if self.layout.is_test(path):
+                for line in self._git("diff", "-U0", "HEAD", "--", path).splitlines():
+                    if line.startswith("+") and not line.startswith("+++"):
+                        yield path, line[1:]
+        for path in self._git("ls-files", "--others", "--exclude-standard").splitlines():
+            if self.layout.is_test(path):
+                for line in pathlib.Path(self.root, path).read_text(errors="replace").splitlines():
+                    yield path, line
+
     def put_away(self, message):
         """Stashes everything the run changed, new files too, so the next run
         starts clean. Mainline's feature files are excluded, so they stay."""
@@ -151,3 +173,28 @@ def _test_around(lines, number):
         if method is None and (found := DEFINITION.match(line)):
             method = found.group(1)
     return method or "outside any test"
+
+
+STRINGS = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`[^`]*`""")
+WEAKENING = [
+    ("skip", re.compile(r"\bskip\b|\.skip\b|@skip\b")),
+    ("pending", re.compile(r"\bpending\b")),
+    ("switched off", re.compile(r"\bx(?:it|describe|context|test|specify)\b")),
+    ("early return", re.compile(r"^\s*return\s*(?:$|if\b|unless\b|nil\s*$|None\s*$)")),
+    ("always true", re.compile(
+        r"\bassert\s*\(?\s*(?:true|True|1)\s*\)?\s*$"
+        r"|\brefute\s*\(?\s*(?:false|nil|False|None)\s*\)?\s*$"
+        r"|\bassert_nil\s*\(?\s*nil\b"
+        r"|\bassert_equal\s*\(?\s*([^,\s]+)\s*,\s*\1\s*\)?\s*$"
+        r"|\bassert\s+([^=\s]+)\s*==\s*\2\s*$"
+        r"|\bexpect\(\s*(?:true|1)\s*\)")),
+]
+
+
+def _weakens(line):
+    code = STRINGS.sub("''", line)
+    for statement in code.split(";"):
+        for why, pattern in WEAKENING:
+            if pattern.search(statement):
+                return why
+    return None

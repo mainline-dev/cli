@@ -169,3 +169,15 @@ def test_nothing_lands_if_an_existing_test_was_changed_while_building():
 
     assert world.commits() == []
     assert [flag["why"] for flag in world.flags()] == ["changes-existing-scenarios"]
+
+
+def test_a_test_switched_off_or_always_true_stops_the_run():
+    world = World()
+    world.story_handed_over(["Pay by card"])
+    world.tester_weakens_a_test({"file": "test/test_pay.rb", "line": "skip", "why": "skip"})
+
+    world.run()
+
+    assert [flag["why"] for flag in world.flags()] == ["weakened-test"]
+    assert world.work_done() == [("tester", "Pay by card")]
+    assert world.commits() == []
