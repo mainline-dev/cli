@@ -25,7 +25,7 @@ SHELL_JOINS = re.compile(r"[;&|<>`\n]|\$\(")
 @dataclass(frozen=True)
 class Layout:
     root: str
-    features: str = "features"
+    features: str = ".mainline/features"
     steps: str | tuple = "features/step_definitions"
     tests: tuple = ("features", "test", "tests", "spec")
 
@@ -48,7 +48,7 @@ class Layout:
         return any(_within(rel, folder) for folder in folders)
 
     def is_test(self, rel):
-        return any(_within(rel, folder) for folder in self.tests)
+        return _within(rel, self.features) or any(_within(rel, folder) for folder in self.tests)
 
 
 def _within(rel, folder):

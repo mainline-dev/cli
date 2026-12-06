@@ -11,7 +11,6 @@ from mainline_cli.scenarios import Scenario
 
 CONFIG = """
 trunk = "master"
-features = "features"
 steps = "features/step_definitions"
 tests = ["features", "test"]
 scenario = "grep -q {scenario} built.txt"
@@ -57,13 +56,12 @@ def test_the_suite_passes_when_its_command_does(repo):
     assert not GitRepo(repo).suite_passes()
 
 
-def test_mainlines_feature_file_replaces_any_copy_in_the_repo(repo):
-    (repo / "features").mkdir()
-    (repo / "features" / "04be01c9.feature").write_text("Feature: an old copy\n")
+def test_mainlines_feature_file_goes_where_git_never_sees_it(repo):
+    path = GitRepo(repo).place_feature({"id": "04be01c9-d99e"}, "Feature: from Mainline\n")
 
-    GitRepo(repo).place_feature({"id": "04be01c9-d99e"}, "Feature: from Mainline\n")
-
-    assert (repo / "features" / "04be01c9.feature").read_text() == "Feature: from Mainline\n"
+    assert (repo / path).read_text() == "Feature: from Mainline\n"
+    assert git(repo, "status", "--porcelain") == ""
+    assert GitRepo(repo).not_ready() is None
 
 
 def test_a_commit_lands_on_trunk_with_everything_changed(repo):
