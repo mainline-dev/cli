@@ -40,7 +40,8 @@ class ClaudeAgent:
         self.say = say
         self.record = record
         self.story_id = None
-        self.guard = ToolGuard(role, layout, lambda what, details: self.record(self.story_id, what, details))
+        self.guard = ToolGuard(role, layout, lambda what, details: self.record(self.story_id, what, details),
+                               commands=commands)
         self.client = client or ClaudeSDKClient
 
     def work_on(self, story, scenario, feature):
