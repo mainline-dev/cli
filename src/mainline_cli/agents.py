@@ -1,0 +1,84 @@
+"""The tester and the builder, each a Claude agent run through the Agent SDK
+in the repository, on one scenario at a time.
+
+Each is kept to its own files twice over. A PreToolUse hook asks the guard
+about every tool call, including reads and searches that Claude Code allows
+without asking, and the permission callback asks it again for calls that do
+ask. The API key is never passed in: the SDK reads ANTHROPIC_API_KEY from the
+environment it inherits."""
+
+import asyncio
+
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    HookMatcher,
+    ResultMessage,
+    TextBlock,
+)
+
+from mainline_cli.guards import ToolGuard
+
+TESTER = """You are the tester. Write the step definitions and any test code this one scenario needs, from the \
+scenario's words alone. You cannot read the application's source, only the tests and feature files. Do not change \
+the feature file: it comes from Mainline. When you are done, run the scenario with `{scenario}` and check it fails \
+because the behaviour is missing, never because of a typo, a missing require or broken setup. Do not write \
+application code and do not commit."""
+
+BUILDER = """You are the builder. Make this one scenario pass with the smallest change to the application. You may \
+not change feature files or step definitions: they are the tester's. Run the scenario with `{scenario}` and the full \
+suite with `{suite}`, and keep going until both pass. Do not commit: the runner commits once both pass."""
+
+
+class ClaudeAgent:
+    def __init__(self, role, layout, model, commands, record, say, client=None):
+        self.role = role
+        self.layout = layout
+        self.model = model
+        self.commands = commands
+        self.say = say
+        self.guard = ToolGuard(role, layout, record)
+        self.client = client or ClaudeSDKClient
+
+    def work_on(self, story, scenario, feature):
+        return asyncio.run(self._work(story, scenario, feature))
+
+    def options(self):
+        role_prompt = (TESTER if self.role == "tester" else BUILDER).format(**self.commands)
+        return ClaudeAgentOptions(
+            model=self.model,
+            cwd=self.layout.root,
+            system_prompt={"type": "preset", "preset": "claude_code", "append": role_prompt},
+            permission_mode="default",
+            can_use_tool=self.guard.can_use_tool,
+            hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[self._hook])]},
+            setting_sources=["project"],
+        )
+
+    async def _hook(self, hook_input, tool_use_id, context):
+        decision = await self.guard.can_use_tool(hook_input["tool_name"], hook_input["tool_input"], context)
+        if getattr(decision, "behavior", "allow") == "deny":
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                           "permissionDecisionReason": decision.message}}
+        return {}
+
+    async def _work(self, story, scenario, feature):
+        model, cost = self.model, 0.0
+        async with self.client(options=self.options()) as claude:
+            await claude.query(self._prompt(story, scenario, feature))
+            async for message in claude.receive_response():
+                if isinstance(message, AssistantMessage):
+                    model = message.model or model
+                    for block in message.content:
+                        if isinstance(block, TextBlock) and block.text.strip():
+                            self.say(f"  {self.role}: {block.text.strip()}")
+                elif isinstance(message, ResultMessage):
+                    cost = message.total_cost_usd or 0.0
+                    if message.is_error:
+                        self.say(f"  {self.role} stopped: {message.subtype}")
+        return {"model": model, "cost_usd": cost}
+
+    def _prompt(self, story, scenario, feature):
+        return (f"Story: {story['title']}\n\nThe whole feature file, from Mainline:\n\n{feature}\n\n"
+                f"Work on this scenario only:\n\n{scenario.text}\n")
