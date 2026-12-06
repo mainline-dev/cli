@@ -342,3 +342,65 @@ def test_walkthrough_notes_gather_per_story_where_git_never_sees_them(repo):
     notes = (repo / ".mainline" / "walkthrough" / "04BE01C9.md").read_text()
     assert "pays by invoice" in notes and "now chooses a card" in notes and "test_pay.rb looks weaker" in notes
     assert git(repo, "status", "--porcelain") == ""
+
+
+def with_source(repo):
+    (repo / "lib").mkdir()
+    (repo / "lib" / "checkout.rb").write_text("class Checkout; end\n")
+    (repo / "test" / "test_helper.rb").write_text("require 'minitest'\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "source")
+    return GitRepo(repo)
+
+
+def test_the_testers_copy_holds_only_what_it_may_read_and_mainlines_feature_file(repo):
+    git_repo = with_source(repo)
+    git_repo.place_feature({"id": "04be01c9-d99e"}, "Feature: from Mainline\n")
+
+    copy = git_repo.tester_copy()
+    files = sorted(str(path.relative_to(copy.root)) for path in copy.root.rglob("*") if path.is_file())
+    copy.remove()
+
+    assert files == [".mainline/features/04be01c9.feature", "features/step_definitions/shop_steps.rb",
+                     "test/dsl/shop_dsl.rb", "test/test_helper.rb"]
+
+
+def test_what_the_tester_may_read_is_set_in_the_tests_section(repo):
+    (repo / ".mainline.toml").write_text(CONFIG + 'tester_may_read = ["test", "built.txt"]\n')
+    git_repo = with_source(repo)
+
+    copy = git_repo.tester_copy()
+    there = (copy.root / "built.txt").exists(), (copy.root / "features").exists(), (copy.root / "lib").exists()
+    copy.remove()
+
+    assert there == (True, False, False)
+
+
+def test_the_testers_changes_come_back_only_in_the_test_folders(repo):
+    git_repo = with_source(repo)
+    git_repo.place_feature({"id": "04be01c9-d99e"}, "Feature: from Mainline\n")
+    copy = git_repo.tester_copy()
+    (copy.root / "test" / "dsl" / "shop_dsl.rb").write_text("module ShopDSL\n  def pay; end\nend\n")
+    (copy.root / "test" / "dsl" / "refund_dsl.rb").write_text("module RefundDSL\nend\n")
+    (copy.root / "lib").mkdir()
+    (copy.root / "lib" / "checkout.rb").write_text("class Checkout; def pay; end; end\n")
+    (copy.root / ".mainline" / "features" / "04be01c9.feature").write_text("Feature: rewritten\n")
+
+    left_out = git_repo.copy_back(copy)
+    copy.remove()
+
+    assert "def pay" in (repo / "test" / "dsl" / "shop_dsl.rb").read_text()
+    assert (repo / "test" / "dsl" / "refund_dsl.rb").exists()
+    assert (repo / "lib" / "checkout.rb").read_text() == "class Checkout; end\n"
+    assert (repo / ".mainline" / "features" / "04be01c9.feature").read_text() == "Feature: from Mainline\n"
+    assert left_out == [".mainline/features/04be01c9.feature", "lib/checkout.rb"]
+
+
+def test_tests_run_in_the_real_repo_and_say_everything(repo):
+    (repo / ".mainline.toml").write_text(CONFIG.replace(
+        'run_one = "grep -q {scenario} built.txt"', 'run_one = "echo running {scenario}; grep -q {scenario} built.txt"'))
+    git_repo = with_source(repo)
+
+    passed, said = git_repo.run_one("Pay by card")
+
+    assert (passed, said.strip()) == (False, "running Pay by card")
