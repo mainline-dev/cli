@@ -95,10 +95,9 @@ def run(args, env, cwd, say):
     sign_in = signed_in(args, say)
     try:
         mainline = Mainline(connect=sign_in.connect, say=say)
-        commands = {"scenario": repo.config["scenario"], "suite": repo.config["suite"]}
-
         def agent(role):
-            return ClaudeAgent(role, repo.layout, model=args.model, commands=commands, record=mainline.record, say=say)
+            return ClaudeAgent(role, repo.layout, model=args.model, commands=repo.commands, record=mainline.record,
+                               say=say)
 
         Runner(mainline=mainline, tester=agent("tester"), builder=agent("builder"), repo=repo, say=say).run()
     finally:

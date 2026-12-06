@@ -1,8 +1,10 @@
 """The repository the runner works in, as its .mainline.toml describes it:
-where the step definitions are, which folders hold tests,
-the command that runs one scenario, the one that runs the full suite, and
-which branch is trunk. In the scenario command, {feature} is the feature
-file's path and {scenario} the scenario's name, each quoted for the shell.
+which branch is trunk, and under [tests] where acceptance tests go and how
+they are named, the commands that run one scenario (run_one) and the full
+suite (run_all), the DSL files, what the tester may edit (and so the builder
+may not), and the folders holding test code. In run_one, {feature} is the
+feature file's path and {scenario} the scenario's name, each quoted for the
+shell.
 
 Mainline's feature files go in .mainline/features, which the runner adds to
 the clone's own .git/info/exclude, so git never sees them and they are never
@@ -18,7 +20,7 @@ import tomllib
 from mainline_cli.guards import Layout
 
 CONFIG = ".mainline.toml"
-NEEDED = ("trunk", "scenario", "suite")
+FOLDERS = ["test", "tests", "spec", "features"]
 
 
 class NotReady(Exception):
@@ -33,16 +35,22 @@ class GitRepo:
             raise NotReady(f"Add a {CONFIG} to the repository first. See the README for what goes in it.")
         with open(path, "rb") as config:
             self.config = tomllib.load(config)
-        missing = [key for key in NEEDED if key not in self.config]
+        self.tests = self.config.get("tests", {})
+        missing = [name for name, there in (("trunk", "trunk" in self.config),
+                                            ("tests.run_one", "run_one" in self.tests),
+                                            ("tests.run_all", "run_all" in self.tests)) if not there]
         if missing:
             raise NotReady(f"{CONFIG} needs {', '.join(missing)}.")
-        steps = self.config.get("steps", "features/step_definitions")
         self.layout = Layout(
             root=self.root,
-            steps=steps if isinstance(steps, str) else tuple(steps),
-            tests=tuple(self.config.get("tests", ["features", "test", "tests", "spec"])),
+            steps=tuple(self.tests.get("tester_may_edit", ["features/step_definitions"])),
+            tests=tuple(self.tests.get("folders", FOLDERS)),
         )
         self.feature_path = None
+
+    @property
+    def commands(self):
+        return {"scenario": self.tests["run_one"], "suite": self.tests["run_all"]}
 
     @property
     def remote(self):
@@ -69,12 +77,12 @@ class GitRepo:
         return self.feature_path
 
     def scenario_passes(self, scenario):
-        command = self.config["scenario"].format(
+        command = self.tests["run_one"].format(
             feature=shlex.quote(self.feature_path or ""), scenario=shlex.quote(scenario.name))
         return self._passes(command)
 
     def suite_passes(self):
-        return self._passes(self.config["suite"])
+        return self._passes(self.tests["run_all"])
 
     def existing_tests_changed(self):
         """Each test file already in HEAD that has lost or changed a line, with

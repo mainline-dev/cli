@@ -6,8 +6,10 @@ from mainline_cli.cli import main
 
 CONFIG = """
 trunk = "master"
-scenario = "grep -q {scenario} built.txt"
-suite = "true"
+
+[tests]
+run_one = "grep -q {scenario} built.txt"
+run_all = "true"
 """
 
 
