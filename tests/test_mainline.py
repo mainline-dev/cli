@@ -56,3 +56,13 @@ def test_a_sign_in_without_the_claim_tool_is_told_why():
 
     assert not world.mainline.can_claim()
     assert world.said("allow coding agents to write")
+
+
+def test_whether_a_scenario_landed_is_asked_of_trunk_until_mainline_can_say():
+    from mainline_cli.mainline import Mainline
+
+    asked = []
+    mainline = Mainline(connect=None, say=lambda line: None, landed=lambda message: asked.append(message) or True)
+
+    assert mainline.scenario_landed({"id": STORY_ID}, "Pay by card")
+    assert asked == ["[04BE01C9] Pay by card"]

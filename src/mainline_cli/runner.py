@@ -24,18 +24,30 @@ class Runner:
         if problem:
             self.say(problem)
             return None
-        story = self.mainline.claim(self.repo.remote)
-        if story is None:
-            return None
-        self.say(f"Claimed '{story['title']}'.")
+        story = self.repo.story_in_progress()
+        if story:
+            self.say(f"Picking up '{story['title']}' where it stopped.")
+        else:
+            story = self.mainline.claim(self.repo.remote)
+            if story is None:
+                return None
+            self.repo.remember_story(story)
+            self.say(f"Claimed '{story['title']}'.")
         feature = self.mainline.feature_file(story["id"])
         self.repo.place_feature(story, feature)
+        finished = True
         for scenario in scenarios_in(feature):
+            if self.mainline.scenario_landed(story, scenario.name):
+                self.say(f"'{scenario.name}' already landed.")
+                continue
             if not self.land(story, scenario, feature):
                 message = f"mainline: {short_id(story)} / {scenario.name}"
                 self.repo.put_away(message)
                 self.say(f"The run's changes are stashed as '{message}'.")
+                finished = False
                 break
+        if finished:
+            self.repo.forget_story()
         self.say(f"This run cost ${self.cost_usd:.2f}.")
         return story
 

@@ -283,3 +283,23 @@ def test_the_testers_brief_is_the_tests_section_with_the_step_list(repo):
     assert (brief["acceptance"], brief["naming"], brief["tester_may_edit"]) == (
         "test", "Name each test exactly as its scenario.", ["features/step_definitions"])
     assert brief["dsl_steps"][0] == "add_to_basket(item, quantity: 1)"
+
+
+def test_a_commit_message_on_trunk_counts_as_landed(repo):
+    git_repo = GitRepo(repo)
+    (repo / "checkout.rb").write_text("class Checkout; end\n")
+    git_repo.commit_to_trunk("[04BE01C9] Pay by card")
+
+    assert git_repo.landed("[04BE01C9] Pay by card")
+    assert not git_repo.landed("[04BE01C9] Pay by invoice")
+
+
+def test_the_story_in_progress_is_remembered_where_git_never_sees_it(repo):
+    git_repo = GitRepo(repo)
+    git_repo.remember_story({"id": "04be01c9-d99e", "title": "Shoppers can pay"})
+
+    assert GitRepo(repo).story_in_progress() == {"id": "04be01c9-d99e", "title": "Shoppers can pay"}
+    assert git(repo, "status", "--porcelain") == ""
+
+    GitRepo(repo).forget_story()
+    assert GitRepo(repo).story_in_progress() is None

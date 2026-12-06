@@ -31,6 +31,10 @@ class FakeMainline:
         self.claimed = []
         self.recorded = []
         self.flagged = []
+        self.landed = set()
+
+    def scenario_landed(self, story, scenario_name):
+        return scenario_name in self.landed
 
     def hand_over(self, story_id, title, scenario_names):
         self.waiting.append({"id": story_id, "title": title, "feature": feature_file(title, scenario_names)})
@@ -45,6 +49,9 @@ class FakeMainline:
 
     def feature_file(self, story_id):
         return self._feature
+
+    def resume(self, story_id, title, scenario_names):
+        self._feature = feature_file(title, scenario_names)
 
     def record(self, story_id, what, details):
         self.recorded.append((what, details))
@@ -72,6 +79,16 @@ class FakeRepo:
         self.weakened = []
         self.setup_problem = None
         self.steps = []
+        self.current = None
+
+    def story_in_progress(self):
+        return self.current
+
+    def remember_story(self, story):
+        self.current = story
+
+    def forget_story(self):
+        self.current = None
 
     def tester_brief(self):
         return {"acceptance": "test", "naming": "", "tester_may_edit": [], "dsl_steps": list(self.steps)}
@@ -185,6 +202,16 @@ class World:
 
     def steps_briefed_to(self, role):
         return [brief["dsl_steps"] for brief in getattr(self, role).briefs]
+
+    def already_landed(self, scenario_name):
+        self.mainline.landed.add(scenario_name)
+
+    def story_in_progress(self, scenario_names, title="Shoppers can pay"):
+        self.mainline.resume(STORY_ID, title, scenario_names)
+        self.repo.current = {"id": STORY_ID, "title": title}
+
+    def in_progress(self):
+        return self.repo.current["id"] if self.repo.current else None
 
     def flags(self):
         return list(self.mainline.flagged)
