@@ -92,3 +92,23 @@ def test_every_agent_run_records_its_model_and_says_what_it_cost():
         {"role": "builder", "scenario": "Pay by card", "model": "claude-fable-5-2", "cost_usd": 1.5},
     ]
     assert world.said_cost_of(1.92)
+
+
+def test_the_agents_work_from_mainlines_feature_file():
+    world = World()
+    world.story_handed_over(["Pay by card"])
+
+    world.run()
+
+    assert world.feature_placed() == "Feature: Shoppers can pay"
+
+
+def test_nothing_is_claimed_in_a_repo_that_is_not_ready():
+    world = World()
+    world.story_handed_over(["Pay by card"])
+    world.repo_not_ready("Commit or put away your changes first.")
+
+    world.run()
+
+    assert world.claimed() == []
+    assert world.said("Commit or put away your changes first.")

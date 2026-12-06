@@ -6,7 +6,7 @@ readme = "README.md"
 authors = [
     { name = "Nat Young", email = "1880813+natyoung@users.noreply.github.com" }
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "claude-agent-sdk>=0.2.190",
     "mcp>=2.3.0",
