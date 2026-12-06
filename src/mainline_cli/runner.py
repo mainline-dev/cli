@@ -51,6 +51,23 @@ class Runner:
         self.say(f"This run cost ${self.cost_usd:.2f}.")
         return story
 
+    def status(self):
+        """Each scenario of the story in progress: landed, stashed or not
+        started."""
+        story = self.repo.story_in_progress()
+        if not story:
+            self.say("No story is in progress in this clone.")
+            return []
+        states = []
+        for scenario in scenarios_in(self.mainline.feature_file(story["id"])):
+            if self.mainline.scenario_landed(story, scenario.name):
+                states.append(("landed", scenario.name))
+            elif self.mainline.scenario_stashed(story, scenario.name):
+                states.append(("stashed", scenario.name))
+            else:
+                states.append(("not started", scenario.name))
+        return states
+
     def land(self, story, scenario, feature):
         problem = self.repo.tests_setup_problem()
         if problem:

@@ -303,3 +303,12 @@ def test_the_story_in_progress_is_remembered_where_git_never_sees_it(repo):
 
     GitRepo(repo).forget_story()
     assert GitRepo(repo).story_in_progress() is None
+
+
+def test_a_stash_named_for_a_scenario_counts_as_stashed(repo):
+    git_repo = GitRepo(repo)
+    (repo / "built.txt").write_text("half done\n")
+    git_repo.put_away("mainline: 04BE01C9 / Pay by card")
+
+    assert git_repo.stashed("mainline: 04BE01C9 / Pay by card")
+    assert not git_repo.stashed("mainline: 04BE01C9 / Pay by invoice")

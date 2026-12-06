@@ -238,3 +238,20 @@ def test_a_claimed_story_stays_in_progress_until_every_scenario_lands():
     finished.run()
 
     assert (stopped.in_progress(), finished.in_progress()) == (STORY_ID, None)
+
+
+def test_status_shows_each_scenario_of_the_story_in_progress():
+    world = World()
+    world.story_in_progress(["Pay by card", "Pay by invoice", "Pay by voucher"])
+    world.already_landed("Pay by card")
+    world.already_stashed("Pay by invoice")
+
+    assert world.status() == [("landed", "Pay by card"), ("stashed", "Pay by invoice"),
+                              ("not started", "Pay by voucher")]
+
+
+def test_status_with_no_story_in_progress_says_so():
+    world = World()
+
+    assert world.status() == []
+    assert world.said("No story is in progress in this clone.")

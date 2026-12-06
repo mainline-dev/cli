@@ -36,13 +36,14 @@ def test_the_feature_file_comes_from_mainline():
     assert world.mainline.feature_file(STORY_ID).startswith("Feature: Shoppers can pay")
 
 
-def test_what_mainline_cant_take_yet_is_said_instead():
+def test_what_mainline_cant_take_yet_goes_in_the_runs_log_and_a_flag_is_said():
     world = MainlineWorld()
 
     world.mainline.record(STORY_ID, "refused", {"role": "builder", "tool": "Edit", "path": "features/pay.feature"})
     world.mainline.flag(STORY_ID, {"scenario": "Pay by card", "why": "steps-pass-before-code"})
 
-    assert world.said("features/pay.feature")
+    assert world.logged("features/pay.feature")
+    assert not world.said("features/pay.feature")
     assert world.said("steps-pass-before-code")
 
 
@@ -72,3 +73,13 @@ def test_a_story_is_read_by_its_id():
     world = MainlineWorld()
 
     assert world.mainline.story(STORY_ID) == {"id": STORY_ID, "title": "Shoppers can pay"}
+
+
+def test_whether_a_scenario_was_stashed_is_asked_of_the_stash_until_mainline_can_say():
+    from mainline_cli.mainline import Mainline
+
+    asked = []
+    mainline = Mainline(connect=None, say=lambda line: None, stashed=lambda message: asked.append(message) or True)
+
+    assert mainline.scenario_stashed({"id": STORY_ID}, "Pay by card")
+    assert asked == ["mainline: 04BE01C9 / Pay by card"]
