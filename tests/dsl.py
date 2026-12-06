@@ -67,6 +67,10 @@ class FakeRepo:
         self.commits = []
         self.placed = None
         self.problem = None
+        self.stashed = []
+
+    def put_away(self, message):
+        self.stashed.append(message)
 
     def not_ready(self):
         return self.problem
@@ -138,6 +142,9 @@ class World:
     def feature_placed(self):
         """The first line of the feature file put in the repository."""
         return self.repo.placed.splitlines()[0] if self.repo.placed else None
+
+    def put_away(self):
+        return list(self.repo.stashed)
 
     def repo_not_ready(self, problem):
         self.repo.problem = problem

@@ -3,7 +3,8 @@ writes a scenario's steps, which must fail before the builder writes any
 code: steps that already pass test nothing, so the runner flags the story
 and stops. Once the builder has the scenario passing, and the full suite
 passes too, the scenario is committed to trunk and the commit recorded.
-Anything short of that stops the run with nothing committed. Every agent
+Anything short of that stops the run with nothing committed, and stashes
+what it changed so the next run starts clean. Every agent
 run records the model it ran on and what it cost."""
 
 from mainline_cli.scenarios import scenarios_in
@@ -31,6 +32,9 @@ class Runner:
         self.repo.place_feature(story, feature)
         for scenario in scenarios_in(feature):
             if not self.land(story, scenario, feature):
+                message = f"mainline: {short_id(story)} / {scenario.name}"
+                self.repo.put_away(message)
+                self.say(f"The run's changes are stashed as '{message}'.")
                 break
         self.say(f"This run cost ${self.cost_usd:.2f}.")
         return story

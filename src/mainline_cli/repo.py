@@ -75,6 +75,12 @@ class GitRepo:
     def suite_passes(self):
         return self._passes(self.config["suite"])
 
+    def put_away(self, message):
+        """Stashes everything the run changed, new files too, so the next run
+        starts clean. Mainline's feature files are excluded, so they stay."""
+        if self._git("status", "--porcelain"):
+            self._git("stash", "push", "--include-untracked", "-m", message)
+
     def commit_to_trunk(self, message):
         if self._git("branch", "--show-current") != self.config["trunk"]:
             raise NotReady(f"Not on {self.config['trunk']}, so nothing was committed.")
