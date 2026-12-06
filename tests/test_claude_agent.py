@@ -44,3 +44,13 @@ def test_the_tester_runs_the_repositorys_scenario_command():
     world.run()
 
     assert world.decisions() == ["allowed"]
+
+
+def test_the_tester_is_told_its_brief():
+    world = AgentWorld("tester")
+    world.run(brief={"acceptance": "test/acceptance", "naming": "Name each test exactly as its scenario.",
+                     "tester_may_edit": ["test/acceptance", "test/dsl"], "dsl_steps": ["visit_map(map)"]})
+
+    assert world.told("visit_map(map)")
+    assert world.told("test/acceptance")
+    assert world.told("Name each test exactly as its scenario.")

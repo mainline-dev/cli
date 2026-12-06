@@ -192,3 +192,14 @@ def test_the_tester_never_starts_while_the_tests_section_names_something_missing
 
     assert world.work_done() == []
     assert world.said("Stopped before the tester: test/acceptance is missing.")
+
+
+def test_the_tester_is_briefed_with_the_dsl_steps_before_each_scenario():
+    world = World()
+    world.story_handed_over(["Pay by card", "Pay by invoice"])
+    world.repo_has_dsl_steps(["pay_by_card", "pay_by_invoice"])
+
+    world.run()
+
+    assert world.steps_briefed_to("tester") == [["pay_by_card", "pay_by_invoice"]] * 2
+    assert world.steps_briefed_to("builder") == []

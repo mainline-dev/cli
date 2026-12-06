@@ -78,6 +78,23 @@ class GitRepo:
             return os.path.exists(os.path.join(self.root, program))
         return shutil.which(program) is not None
 
+    def dsl_steps(self):
+        """Every public step in the files the dsl patterns match, with its
+        arguments, in the order the files define them."""
+        steps = []
+        for pattern in self.tests.get("dsl", []):
+            for path in sorted(glob.glob(os.path.join(self.root, pattern), recursive=True)):
+                steps += _public_steps(pathlib.Path(path).read_text(errors="replace"))
+        return list(dict.fromkeys(steps))
+
+    def tester_brief(self):
+        return {
+            "acceptance": self.tests.get("acceptance"),
+            "naming": self.tests.get("naming"),
+            "tester_may_edit": list(self.tests.get("tester_may_edit", [])),
+            "dsl_steps": self.dsl_steps(),
+        }
+
     def not_ready(self):
         problem = self.tests_setup_problem()
         if problem:
@@ -237,3 +254,26 @@ def _program(command):
     """The program a command runs: its first word, with placeholders filled."""
     words = shlex.split(command.replace("{scenario}", "x").replace("{feature}", "x"))
     return words[0] if words else ""
+
+
+STEP = re.compile(r"^\s*def\s+(?:self\.)?([A-Za-z]\w*[?!]?)\s*(?:\((.*?)\)|\s+([^=]*?))?\s*(?:=.*|:\s*(?:#.*)?)?$")
+VISIBILITY = re.compile(r"^\s*(private|protected|public)\s*$")
+
+
+def _public_steps(source):
+    """Public method names with their arguments, from Ruby or Python: Ruby
+    stops at a bare private or protected, Python leaves out names starting
+    with an underscore, and both leave out self and cls."""
+    steps, public = [], True
+    for line in source.splitlines():
+        visibility = VISIBILITY.match(line)
+        if visibility:
+            public = visibility.group(1) == "public"
+            continue
+        found = STEP.match(line)
+        if not (found and public):
+            continue
+        arguments = [arg.strip() for arg in (found.group(2) or found.group(3) or "").split(",")]
+        arguments = [arg for arg in arguments if arg and arg not in ("self", "cls")]
+        steps.append(f"{found.group(1)}({', '.join(arguments)})" if arguments else found.group(1))
+    return steps

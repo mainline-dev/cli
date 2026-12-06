@@ -44,7 +44,7 @@ class Runner:
         if problem:
             self.say(f"Stopped before the tester: {problem}")
             return False
-        self.work(self.tester, "tester", story, scenario, feature)
+        self.work(self.tester, "tester", story, scenario, feature, brief=self.repo.tester_brief())
         if self.changes_existing_tests(story, scenario) or self.weakens_tests(story, scenario):
             return False
         if self.repo.scenario_passes(scenario):
@@ -65,8 +65,8 @@ class Runner:
         self.say(f"Committed '{scenario.name}' to trunk as {sha}.")
         return True
 
-    def work(self, agent, role, story, scenario, feature):
-        ran = agent.work_on(story, scenario, feature)
+    def work(self, agent, role, story, scenario, feature, **brief):
+        ran = agent.work_on(story, scenario, feature, **brief)
         self.cost_usd += ran["cost_usd"]
         self.mainline.record(
             story["id"], "agent_run",

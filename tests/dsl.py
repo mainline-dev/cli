@@ -71,6 +71,10 @@ class FakeRepo:
         self.changes_by = {}
         self.weakened = []
         self.setup_problem = None
+        self.steps = []
+
+    def tester_brief(self):
+        return {"acceptance": "test", "naming": "", "tester_may_edit": [], "dsl_steps": list(self.steps)}
 
     def tests_setup_problem(self):
         return self.setup_problem
@@ -111,9 +115,12 @@ class FakeAgent:
         self.work = work
         self.model = "claude-opus-5-5"
         self.cost_usd = 0.0
+        self.briefs = []
 
-    def work_on(self, story, scenario, feature):
+    def work_on(self, story, scenario, feature, brief=None):
         self.work.append((self.role, scenario.name))
+        if brief is not None:
+            self.briefs.append(brief)
         return {"model": self.model, "cost_usd": self.cost_usd}
 
 
@@ -172,6 +179,12 @@ class World:
 
     def tests_setup_breaks_after_claiming(self, problem):
         self.repo.setup_problem = problem
+
+    def repo_has_dsl_steps(self, steps):
+        self.repo.steps = steps
+
+    def steps_briefed_to(self, role):
+        return [brief["dsl_steps"] for brief in getattr(self, role).briefs]
 
     def flags(self):
         return list(self.mainline.flagged)
@@ -285,8 +298,12 @@ class AgentWorld:
                                  record=lambda story_id, what, details: self.recorded.append((what, details)),
                                  say=lambda line: None, client=self.claude)
 
-    def run(self):
-        return self.agent.work_on({"id": STORY_ID, "title": "Shoppers can pay"}, self.scenario, "Feature: ...")
+    def run(self, brief=None):
+        return self.agent.work_on({"id": STORY_ID, "title": "Shoppers can pay"}, self.scenario, "Feature: ...",
+                                  brief=brief)
+
+    def told(self, words):
+        return any(words in prompt for prompt in self.prompts)
 
     def decisions(self):
         return self.claude.decisions

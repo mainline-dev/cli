@@ -236,3 +236,50 @@ def test_nothing_is_claimed_while_the_tests_section_names_something_missing(repo
     git(repo, "commit", "-q", "-m", "config")
 
     assert "test/acceptance" in GitRepo(repo).not_ready()
+
+
+SHOP_DSL = """module ShopDSL
+  def add_to_basket(item, quantity: 1)
+    driver.add(item, quantity)
+  end
+
+  def basket_total = driver.total
+
+  def pay_by_card
+    driver.pay
+  end
+
+  private
+
+  def driver
+    @driver
+  end
+end
+"""
+
+CHECKOUT_STEPS = """class CheckoutSteps:
+    def given_a_shopper(self, name):
+        pass
+
+    def _helper(self):
+        pass
+"""
+
+
+def test_the_dsl_step_list_is_every_public_step_with_its_arguments(repo):
+    (repo / "test" / "dsl" / "shop_dsl.rb").write_text(SHOP_DSL)
+    (repo / "test" / "dsl" / "steps.py").write_text(CHECKOUT_STEPS)
+    (repo / ".mainline.toml").write_text(CONFIG.replace('["test/dsl/*.rb"]', '["test/dsl/*.rb", "test/dsl/*.py"]'))
+
+    assert GitRepo(repo).dsl_steps() == [
+        "add_to_basket(item, quantity: 1)", "basket_total", "pay_by_card", "given_a_shopper(name)"]
+
+
+def test_the_testers_brief_is_the_tests_section_with_the_step_list(repo):
+    (repo / "test" / "dsl" / "shop_dsl.rb").write_text(SHOP_DSL)
+
+    brief = GitRepo(repo).tester_brief()
+
+    assert (brief["acceptance"], brief["naming"], brief["tester_may_edit"]) == (
+        "test", "Name each test exactly as its scenario.", ["features/step_definitions"])
+    assert brief["dsl_steps"][0] == "add_to_basket(item, quantity: 1)"
