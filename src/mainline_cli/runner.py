@@ -19,12 +19,17 @@ class Runner:
         self.cost_usd = 0.0
 
     def run(self):
+        problem = self.repo.not_ready()
+        if problem:
+            self.say(problem)
+            return None
         story = self.mainline.claim(self.repo.remote)
         if story is None:
             self.say("No story is waiting for a coding agent.")
             return None
         self.say(f"Claimed '{story['title']}'.")
         feature = self.mainline.feature_file(story["id"])
+        self.repo.place_feature(story, feature)
         for scenario in scenarios_in(feature):
             if not self.land(story, scenario, feature):
                 break

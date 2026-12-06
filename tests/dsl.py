@@ -65,6 +65,14 @@ class FakeRepo:
         self.builds_fail = False
         self.suite_red = False
         self.commits = []
+        self.placed = None
+        self.problem = None
+
+    def not_ready(self):
+        return self.problem
+
+    def place_feature(self, story, feature):
+        self.placed = feature
 
     def scenario_passes(self, scenario):
         built = ("builder", scenario.name) in self.work and not self.builds_fail
@@ -126,6 +134,16 @@ class World:
 
     def refusals_recorded(self):
         return [details for what, details in self.mainline.recorded if what == "refused"]
+
+    def feature_placed(self):
+        """The first line of the feature file put in the repository."""
+        return self.repo.placed.splitlines()[0] if self.repo.placed else None
+
+    def repo_not_ready(self, problem):
+        self.repo.problem = problem
+
+    def said(self, line):
+        return line in self.output
 
     def suite_is_red(self):
         self.repo.suite_red = True

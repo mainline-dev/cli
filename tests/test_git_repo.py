@@ -1,0 +1,97 @@
+"""The repository the runner works in, through its .mainline.toml: where the
+feature files go, how to run one scenario and the full suite, and which
+branch is trunk."""
+
+import subprocess
+
+import pytest
+
+from mainline_cli.repo import GitRepo, NotReady
+from mainline_cli.scenarios import Scenario
+
+CONFIG = """
+trunk = "master"
+features = "features"
+steps = "features/step_definitions"
+tests = ["features", "test"]
+scenario = "grep -q {scenario} built.txt"
+suite = "test ! -f broken.txt"
+"""
+
+
+def git(root, *args):
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path):
+    git(tmp_path, "init", "-q", "-b", "master")
+    git(tmp_path, "config", "user.email", "runner@example.com")
+    git(tmp_path, "config", "user.name", "Runner")
+    git(tmp_path, "remote", "add", "origin", "git@github.com:acme/shop.git")
+    (tmp_path / ".mainline.toml").write_text(CONFIG)
+    (tmp_path / "built.txt").write_text("")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "start")
+    return tmp_path
+
+
+def scenario(name):
+    return Scenario(name, f"Scenario: {name}")
+
+
+def test_it_knows_the_remote_it_was_cloned_from(repo):
+    assert GitRepo(repo).remote == "git@github.com:acme/shop.git"
+
+
+def test_a_scenario_passes_when_its_command_does(repo):
+    (repo / "built.txt").write_text("Pay by card\n")
+
+    assert GitRepo(repo).scenario_passes(scenario("Pay by card"))
+    assert not GitRepo(repo).scenario_passes(scenario("Pay by invoice"))
+
+
+def test_the_suite_passes_when_its_command_does(repo):
+    assert GitRepo(repo).suite_passes()
+    (repo / "broken.txt").write_text("")
+    assert not GitRepo(repo).suite_passes()
+
+
+def test_mainlines_feature_file_replaces_any_copy_in_the_repo(repo):
+    (repo / "features").mkdir()
+    (repo / "features" / "04be01c9.feature").write_text("Feature: an old copy\n")
+
+    GitRepo(repo).place_feature({"id": "04be01c9-d99e"}, "Feature: from Mainline\n")
+
+    assert (repo / "features" / "04be01c9.feature").read_text() == "Feature: from Mainline\n"
+
+
+def test_a_commit_lands_on_trunk_with_everything_changed(repo):
+    (repo / "checkout.rb").write_text("class Checkout; end\n")
+
+    sha = GitRepo(repo).commit_to_trunk("[04BE01C9] Pay by card")
+
+    assert git(repo, "log", "-1", "--format=%h %s") == f"{sha} [04BE01C9] Pay by card"
+    assert git(repo, "status", "--porcelain") == ""
+
+
+def test_it_wont_start_off_trunk_or_with_work_not_committed(repo):
+    assert GitRepo(repo).not_ready() is None
+
+    (repo / "notes.txt").write_text("half done\n")
+    assert GitRepo(repo).not_ready() == "Commit or put away your changes first."
+
+    (repo / "notes.txt").unlink()
+    git(repo, "checkout", "-q", "-b", "spike")
+    assert GitRepo(repo).not_ready() == "Switch to master first."
+
+
+def test_it_needs_a_mainline_toml(tmp_path):
+    with pytest.raises(NotReady, match=".mainline.toml"):
+        GitRepo(tmp_path)
+
+
+def test_its_layout_is_what_the_guards_keep_each_agent_to(repo):
+    layout = GitRepo(repo).layout
+
+    assert (layout.steps, layout.tests) == ("features/step_definitions", ("features", "test"))
