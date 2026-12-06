@@ -19,7 +19,7 @@ suite = "bundle exec rake"             # runs the full suite
 
 # Optional, with these defaults:
 features = "features"                  # where Mainline's feature files go
-steps = "features/step_definitions"    # the builder may not change these
+steps = "features/step_definitions"    # the builder may not change these; a list of folders also works
 tests = ["features", "test", "tests", "spec"]   # all the tester may read or write
 ```
 
