@@ -101,6 +101,16 @@ class World:
         )
         return runner.run()
 
+    def steps_already_pass(self, scenario_name):
+        self.repo.passing_before_build.add(scenario_name)
+
+    def flagged(self):
+        """The scenarios each flag of the story names."""
+        return [reason["scenario"] for reason in self.mainline.flagged]
+
+    def commits(self):
+        return list(self.repo.commits)
+
     def claimed(self):
         return [story_id for story_id, _ in self.mainline.claimed]
 
