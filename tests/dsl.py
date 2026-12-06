@@ -179,3 +179,86 @@ class World:
 
     def work_done(self):
         return list(self.work)
+
+
+class ScriptedClaude:
+    """Stands in for the Agent SDK's client: it asks to use each tool in its
+    script, as Claude would, through the hooks and the permission callback,
+    then answers with a model and a cost. As in Claude Code, reading and
+    searching never ask for permission, so only the hooks see them."""
+
+    NEVER_ASK = frozenset({"Read", "Grep", "Glob"})
+
+    def __init__(self, script, model, cost_usd, prompts):
+        self.script = script
+        self.model = model
+        self.cost_usd = cost_usd
+        self.prompts = prompts
+
+    def __call__(self, options):
+        self.options = options
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def query(self, prompt):
+        self.prompts.append(prompt)
+
+    async def receive_response(self):
+        from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock
+
+        self.decisions = []
+        for tool_name, tool_input in self.script:
+            self.decisions.append(await self._ask(tool_name, tool_input))
+        yield AssistantMessage(content=[TextBlock(text="Done.")], model=self.model)
+        yield ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1,
+                            session_id="s", total_cost_usd=self.cost_usd)
+
+    async def _ask(self, tool_name, tool_input):
+        hook_input = {"hook_event_name": "PreToolUse", "tool_name": tool_name, "tool_input": tool_input,
+                      "tool_use_id": "t", "session_id": "s", "transcript_path": "", "cwd": ""}
+        for matcher in (self.options.hooks or {}).get("PreToolUse", []):
+            for hook in matcher.hooks:
+                answer = await hook(hook_input, "t", {"signal": None})
+                if answer.get("hookSpecificOutput", {}).get("permissionDecision") == "deny":
+                    return "refused"
+        if tool_name in self.NEVER_ASK:
+            return "allowed"
+        decision = await self.options.can_use_tool(tool_name, tool_input, None)
+        return "refused" if isinstance(decision, PermissionResultDeny) else "allowed"
+
+
+class AgentWorld:
+    """One agent run against a scripted Claude."""
+
+    def __init__(self, role, script=(), model="claude-opus-5-5", cost_usd=0.0):
+        from mainline_cli.agents import ClaudeAgent
+        from mainline_cli.scenarios import scenarios_in
+
+        self.recorded = []
+        self.prompts = []
+        self.claude = ScriptedClaude(list(script), model, cost_usd, self.prompts)
+        self.scenario = scenarios_in(feature_file("Shoppers can pay", ["Pay by card"]))[0]
+        self.agent = ClaudeAgent(role, Layout.default("/repo"), model="claude-opus-5-5",
+                                 commands={"scenario": "bundle exec cucumber", "suite": "bundle exec rake"},
+                                 record=lambda what, details: self.recorded.append((what, details)),
+                                 say=lambda line: None, client=self.claude)
+
+    def run(self):
+        return self.agent.work_on({"id": STORY_ID, "title": "Shoppers can pay"}, self.scenario, "Feature: ...")
+
+    def decisions(self):
+        return self.claude.decisions
+
+    def refusals_recorded(self):
+        return [details for what, details in self.recorded if what == "refused"]
+
+    def told_about_the_scenario(self):
+        return any(self.scenario.text in prompt for prompt in self.prompts)
+
+    def model_asked_for(self):
+        return self.claude.options.model
