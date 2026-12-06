@@ -29,3 +29,18 @@ def test_red_first_or_stop():
     assert world.flagged() == ["Pay by card"]
     assert world.work_done() == [("tester", "Pay by card")]
     assert world.commits() == []
+
+
+def test_the_builder_cant_change_the_tests():
+    world = World()
+    world.story_handed_over(["Pay by card"])
+
+    feature = world.builder_tries("Edit", {"file_path": "features/pay.feature"})
+    steps = world.builder_tries("Write", {"file_path": "features/step_definitions/pay_steps.rb"})
+    code = world.builder_tries("Edit", {"file_path": "lib/checkout.rb"})
+
+    assert (feature, steps, code) == ("refused", "refused", "allowed")
+    assert world.refusals_recorded() == [
+        {"role": "builder", "tool": "Edit", "path": "features/pay.feature"},
+        {"role": "builder", "tool": "Write", "path": "features/step_definitions/pay_steps.rb"},
+    ]

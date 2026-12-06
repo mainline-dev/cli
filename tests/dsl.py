@@ -2,6 +2,11 @@
 agents and a fake repository, each standing in for something outside the
 runner, and the tests read only what the world says happened."""
 
+import asyncio
+
+from claude_agent_sdk import PermissionResultDeny
+
+from mainline_cli.guards import Layout, ToolGuard
 from mainline_cli.runner import Runner
 
 STORY_ID = "04be01c9-0000-4000-8000-000000000000"
@@ -100,6 +105,21 @@ class World:
             say=self.output.append,
         )
         return runner.run()
+
+    def builder_tries(self, tool_name, tool_input):
+        return self._try("builder", tool_name, tool_input)
+
+    def tester_tries(self, tool_name, tool_input):
+        return self._try("tester", tool_name, tool_input)
+
+    def _try(self, role, tool_name, tool_input):
+        story_id = self.mainline.waiting[0]["id"] if self.mainline.waiting else STORY_ID
+        guard = ToolGuard(role, Layout.default("/repo"), record=lambda what, details: self.mainline.record(story_id, what, details))
+        decision = asyncio.run(guard.can_use_tool(tool_name, tool_input, None))
+        return "refused" if isinstance(decision, PermissionResultDeny) else "allowed"
+
+    def refusals_recorded(self):
+        return [details for what, details in self.mainline.recorded if what == "refused"]
 
     def steps_already_pass(self, scenario_name):
         self.repo.passing_before_build.add(scenario_name)

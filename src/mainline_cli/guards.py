@@ -1,0 +1,140 @@
+"""What each agent may touch. The tester reads and searches only the tests
+and feature files, and writes only tests, so it writes steps from the
+scenario rather than from the code. The builder may not change feature files
+or step definitions, so it can't make a scenario pass by changing it. Every
+path is resolved against the repository first, so ../ can't get round either
+rule, and a shell command is checked for the paths it names. Each refusal is
+recorded."""
+
+import os
+import re
+import shlex
+from dataclasses import dataclass
+
+from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
+
+READS = {"Read": "file_path", "NotebookRead": "notebook_path"}
+WRITES = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
+SEARCHES = {"Grep", "Glob"}
+# A subagent's own tool calls might not come back through this guard.
+NEVER = {"Task", "Agent"}
+GLOB_CHARS = re.compile(r"[*?\[{]")
+
+
+@dataclass(frozen=True)
+class Layout:
+    root: str
+    features: str = "features"
+    steps: str = "features/step_definitions"
+    tests: tuple = ("features", "test", "tests", "spec")
+
+    @classmethod
+    def default(cls, root):
+        return cls(root=os.path.normpath(root))
+
+    def relative(self, path):
+        """The path within the repository, or None for one outside it."""
+        full = os.path.normpath(path if os.path.isabs(path) else os.path.join(self.root, path))
+        if full != self.root and not full.startswith(self.root + os.sep):
+            return None
+        return os.path.relpath(full, self.root)
+
+    def is_feature(self, rel):
+        return rel.endswith(".feature")
+
+    def is_steps(self, rel):
+        return _within(rel, self.steps)
+
+    def is_test(self, rel):
+        return any(_within(rel, folder) for folder in self.tests)
+
+
+def _within(rel, folder):
+    return rel == folder or rel.startswith(folder + "/")
+
+
+def _search_base(tool_name, tool_input):
+    base = tool_input.get("path") or "."
+    if tool_name == "Glob":
+        literal = []
+        for part in (tool_input.get("pattern") or "").split("/"):
+            if GLOB_CHARS.search(part):
+                break
+            literal.append(part)
+        base = os.path.join(base, *literal) if literal else base
+    return base
+
+
+def _paths_in(command):
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        tokens = command.split()
+    return [t for t in tokens if not t.startswith("-") and ("/" in t or re.search(r"\.\w+$", t))]
+
+
+class ToolGuard:
+    def __init__(self, role, layout, record):
+        self.role = role
+        self.layout = layout
+        self.record = record
+
+    async def can_use_tool(self, tool_name, tool_input, context):
+        why = self.refusal(tool_name, tool_input)
+        if why is None:
+            return PermissionResultAllow(updated_input=tool_input)
+        self.record("refused", {"role": self.role, "tool": tool_name, **self._target(tool_name, tool_input)})
+        return PermissionResultDeny(message=why)
+
+    def _target(self, tool_name, tool_input):
+        if tool_name == "Bash":
+            return {"command": tool_input.get("command", "")}
+        key = READS.get(tool_name) or WRITES.get(tool_name)
+        if key:
+            return {"path": tool_input.get(key, "")}
+        if tool_name in SEARCHES:
+            return {"path": tool_input.get("path") or tool_input.get("pattern") or "."}
+        return {}
+
+    def refusal(self, tool_name, tool_input):
+        if tool_name in NEVER:
+            return f"The {self.role} works alone, without subagents."
+        if self.role == "tester":
+            return self._tester(tool_name, tool_input)
+        return self._builder(tool_name, tool_input)
+
+    def _tester(self, tool_name, tool_input):
+        layout = self.layout
+        only_tests = "The tester reads only the tests and feature files, and writes only tests."
+        if tool_name in READS:
+            rel = layout.relative(tool_input.get(READS[tool_name], ""))
+            return None if rel is not None and layout.is_test(rel) else only_tests
+        if tool_name in SEARCHES:
+            rel = layout.relative(_search_base(tool_name, tool_input))
+            return None if rel is not None and layout.is_test(rel) else only_tests
+        if tool_name in WRITES:
+            rel = layout.relative(tool_input.get(WRITES[tool_name], ""))
+            if rel is None or not layout.is_test(rel) or layout.is_feature(rel):
+                return "The tester writes steps and tests, never feature files or code."
+            return None
+        if tool_name == "Bash":
+            for path in _paths_in(tool_input.get("command", "")):
+                rel = layout.relative(path)
+                if rel is None or not layout.is_test(rel):
+                    return only_tests
+        return None
+
+    def _builder(self, tool_name, tool_input):
+        layout = self.layout
+        no_tests = "The builder may not change feature files or step definitions."
+        if tool_name in WRITES:
+            rel = layout.relative(tool_input.get(WRITES[tool_name], ""))
+            if rel is None:
+                return "The builder works inside the repository."
+            return no_tests if layout.is_feature(rel) or layout.is_steps(rel) else None
+        if tool_name == "Bash":
+            for path in _paths_in(tool_input.get("command", "")):
+                rel = layout.relative(path)
+                if rel is not None and (layout.is_feature(rel) or layout.is_steps(rel)):
+                    return no_tests
+        return None
