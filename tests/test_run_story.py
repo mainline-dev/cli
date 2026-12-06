@@ -144,3 +144,28 @@ def test_a_run_that_lands_everything_puts_nothing_away():
     world.run()
 
     assert world.put_away() == []
+
+
+def test_a_story_that_changes_what_existing_scenarios_promise_is_flagged_not_built():
+    world = World()
+    world.story_handed_over(["Pay by card"])
+    world.tester_changes_existing_tests({"file": "test/test_pay.rb", "tests": ["pays by invoice"]})
+
+    world.run()
+
+    assert world.flags() == [{"scenario": "Pay by card", "why": "changes-existing-scenarios",
+                              "affected": [{"file": "test/test_pay.rb", "tests": ["pays by invoice"]}]}]
+    assert world.work_done() == [("tester", "Pay by card")]
+    assert world.commits() == []
+    assert world.put_away() == ["mainline: 04BE01C9 / Pay by card"]
+
+
+def test_nothing_lands_if_an_existing_test_was_changed_while_building():
+    world = World()
+    world.story_handed_over(["Pay by card"])
+    world.builder_changes_existing_tests({"file": "test/lib/test_checkout.rb", "tests": ["totals"]})
+
+    world.run()
+
+    assert world.commits() == []
+    assert [flag["why"] for flag in world.flags()] == ["changes-existing-scenarios"]

@@ -68,6 +68,13 @@ class FakeRepo:
         self.placed = None
         self.problem = None
         self.stashed = []
+        self.changes_by = {}
+
+    def existing_tests_changed(self):
+        return [change for role, change in self.changes_by.items() if (role, self._last()) in self.work]
+
+    def _last(self):
+        return self.work[-1][1] if self.work else None
 
     def put_away(self, message):
         self.stashed.append(message)
@@ -145,6 +152,15 @@ class World:
 
     def put_away(self):
         return list(self.repo.stashed)
+
+    def tester_changes_existing_tests(self, change):
+        self.repo.changes_by["tester"] = change
+
+    def builder_changes_existing_tests(self, change):
+        self.repo.changes_by["builder"] = change
+
+    def flags(self):
+        return list(self.mainline.flagged)
 
     def repo_not_ready(self, problem):
         self.repo.problem = problem

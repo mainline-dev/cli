@@ -114,3 +114,49 @@ def test_putting_work_away_stashes_it_all_but_keeps_mainlines_feature_file(repo)
     assert git(repo, "status", "--porcelain") == ""
     assert git(repo, "stash", "list", "--format=%s").endswith("mainline: 04BE01C9 / Pay by card")
     assert (repo / feature).exists()
+
+
+EXISTING = """describe 'Paying' do
+  it 'pays by card' do
+    pay_by_card
+    assert_paid
+  end
+
+  it 'pays by invoice' do
+    pay_by_invoice
+    assert_paid
+  end
+end
+"""
+
+
+def with_existing_test(repo):
+    (repo / "test").mkdir()
+    (repo / "test" / "test_pay.rb").write_text(EXISTING)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "tests")
+    return GitRepo(repo)
+
+
+def test_adding_lines_to_an_existing_test_changes_nothing_it_promises(repo):
+    git_repo = with_existing_test(repo)
+    (repo / "test" / "test_pay.rb").write_text(EXISTING.replace("    pay_by_card\n", "    choose_card\n    pay_by_card\n"))
+    (repo / "test" / "test_refund.rb").write_text("it 'refunds' do\nend\n")
+
+    assert git_repo.existing_tests_changed() == []
+
+
+def test_a_changed_or_removed_line_names_the_tests_it_was_in(repo):
+    git_repo = with_existing_test(repo)
+    (repo / "test" / "test_pay.rb").write_text(
+        EXISTING.replace("    pay_by_card\n    assert_paid\n", "    pay_by_card\n    assert_paid_later\n")
+        .replace("    pay_by_invoice\n", ""))
+
+    assert git_repo.existing_tests_changed() == [{"file": "test/test_pay.rb", "tests": ["pays by card", "pays by invoice"]}]
+
+
+def test_only_test_folders_are_held_to_it(repo):
+    git_repo = with_existing_test(repo)
+    (repo / "built.txt").write_text("rewritten\n")
+
+    assert git_repo.existing_tests_changed() == []
