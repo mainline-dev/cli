@@ -19,6 +19,7 @@ SEARCHES = {"Grep", "Glob"}
 # A subagent's own tool calls might not come back through this guard.
 NEVER = {"Task", "Agent"}
 GLOB_CHARS = re.compile(r"[*?\[{]")
+SHELL_JOINS = re.compile(r"[;&|<>`\n]|\$\(")
 
 
 @dataclass(frozen=True)
@@ -75,7 +76,8 @@ def _paths_in(command):
 
 
 class ToolGuard:
-    def __init__(self, role, layout, record):
+    def __init__(self, role, layout, record, commands=None):
+        self.commands = commands or {}
         self.role = role
         self.layout = layout
         self.record = record
@@ -86,6 +88,17 @@ class ToolGuard:
             return PermissionResultAllow(updated_input=tool_input)
         self.record("refused", {"role": self.role, "tool": tool_name, **self._target(tool_name, tool_input)})
         return PermissionResultDeny(message=why)
+
+    def _own_command(self, command):
+        """One of the repository's own scenario or suite commands, as its
+        .mainline.toml gives them, with nothing chained on or redirected."""
+        if SHELL_JOINS.search(command):
+            return False
+        for template in self.commands.values():
+            fixed = template.split("{", 1)[0].strip()
+            if fixed and (command.strip() == fixed or command.strip().startswith(fixed + " ")):
+                return True
+        return False
 
     def _target(self, tool_name, tool_input):
         if tool_name == "Bash":
@@ -100,6 +113,8 @@ class ToolGuard:
     def refusal(self, tool_name, tool_input):
         if tool_name in NEVER:
             return f"The {self.role} works alone, without subagents."
+        if tool_name == "Bash" and self._own_command(tool_input.get("command", "")):
+            return None
         if self.role == "tester":
             return self._tester(tool_name, tool_input)
         return self._builder(tool_name, tool_input)

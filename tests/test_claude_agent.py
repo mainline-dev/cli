@@ -36,3 +36,11 @@ def test_the_tester_is_refused_the_source_though_reading_never_asks():
 
     assert world.decisions() == ["refused"]
     assert len(world.refusals_recorded()) == 1
+
+
+def test_the_tester_runs_the_repositorys_scenario_command():
+    world = AgentWorld("tester", script=[("Bash", {"command": "scripts/scenario_test.sh 'Pay by card'"})])
+
+    world.run()
+
+    assert world.decisions() == ["allowed"]

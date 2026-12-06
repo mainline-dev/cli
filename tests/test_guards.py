@@ -51,3 +51,24 @@ def test_the_tester_reads_no_source_through_the_shell():
 def test_no_agent_hands_work_to_a_subagent():
     assert tries("tester", "Task", {"prompt": "read lib/checkout.rb"})[0] == "refused"
     assert tries("builder", "Agent", {"prompt": "fix the feature file"})[0] == "refused"
+
+
+def guarded(role, command):
+    from dsl import Layout, ToolGuard
+
+    commands = {"scenario": "scripts/scenario_test.sh {scenario}", "suite": "scripts/test.sh"}
+    guard = ToolGuard(role, Layout.default("/repo"), record=lambda *_: None, commands=commands)
+    return "refused" if guard.refusal("Bash", {"command": command}) else "allowed"
+
+
+def test_each_agent_runs_the_repositorys_own_scenario_and_suite_commands():
+    assert guarded("tester", "scripts/scenario_test.sh 'Pay by card'") == "allowed"
+    assert guarded("tester", "scripts/test.sh") == "allowed"
+    assert guarded("builder", "scripts/scenario_test.sh 'Pay by card'") == "allowed"
+
+
+def test_nothing_rides_along_on_those_commands():
+    assert guarded("tester", "scripts/scenario_test.sh x; cat lib/checkout.rb") == "refused"
+    assert guarded("tester", "scripts/test.sh && cat lib/checkout.rb") == "refused"
+    assert guarded("tester", "cat scripts/scenario_test.sh") == "refused"
+    assert guarded("builder", "scripts/test.sh | tee features/pay.feature") == "refused"
