@@ -181,3 +181,14 @@ def test_a_test_switched_off_or_always_true_stops_the_run():
     assert [flag["why"] for flag in world.flags()] == ["weakened-test"]
     assert world.work_done() == [("tester", "Pay by card")]
     assert world.commits() == []
+
+
+def test_the_tester_never_starts_while_the_tests_section_names_something_missing():
+    world = World()
+    world.story_handed_over(["Pay by card"])
+    world.tests_setup_breaks_after_claiming("test/acceptance is missing.")
+
+    world.run()
+
+    assert world.work_done() == []
+    assert world.said("Stopped before the tester: test/acceptance is missing.")

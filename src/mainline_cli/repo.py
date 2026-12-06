@@ -10,10 +10,12 @@ Mainline's feature files go in .mainline/features, which the runner adds to
 the clone's own .git/info/exclude, so git never sees them and they are never
 committed: Mainline keeps the scenarios, the repository keeps the tests."""
 
+import glob
 import os
 import pathlib
 import re
 import shlex
+import shutil
 import subprocess
 import tomllib
 
@@ -56,7 +58,30 @@ class GitRepo:
     def remote(self):
         return self._git("remote", "get-url", "origin")
 
+    def tests_setup_problem(self):
+        """What the [tests] section names that the repository doesn't have:
+        a path, a DSL pattern matching no file, or a command that isn't in
+        the repository or on the PATH. None when everything is there."""
+        missing = []
+        paths = [self.tests["acceptance"]] if "acceptance" in self.tests else []
+        paths += self.tests.get("tester_may_edit", [])
+        missing += [path for path in paths if not os.path.exists(os.path.join(self.root, path))]
+        missing += [pattern for pattern in self.tests.get("dsl", [])
+                    if not glob.glob(os.path.join(self.root, pattern), recursive=True)]
+        missing += [program for program in map(_program, self.commands.values()) if not self._runnable(program)]
+        if not missing:
+            return None
+        return f"{CONFIG} names what the repository doesn't have: {', '.join(missing)}."
+
+    def _runnable(self, program):
+        if "/" in program:
+            return os.path.exists(os.path.join(self.root, program))
+        return shutil.which(program) is not None
+
     def not_ready(self):
+        problem = self.tests_setup_problem()
+        if problem:
+            return problem
         if self._git("status", "--porcelain"):
             return "Commit or put away your changes first."
         if self._git("branch", "--show-current") != self.config["trunk"]:
@@ -206,3 +231,9 @@ def _weakens(line):
             if pattern.search(statement):
                 return why
     return None
+
+
+def _program(command):
+    """The program a command runs: its first word, with placeholders filled."""
+    words = shlex.split(command.replace("{scenario}", "x").replace("{feature}", "x"))
+    return words[0] if words else ""

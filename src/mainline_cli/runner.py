@@ -40,6 +40,10 @@ class Runner:
         return story
 
     def land(self, story, scenario, feature):
+        problem = self.repo.tests_setup_problem()
+        if problem:
+            self.say(f"Stopped before the tester: {problem}")
+            return False
         self.work(self.tester, "tester", story, scenario, feature)
         if self.changes_existing_tests(story, scenario) or self.weakens_tests(story, scenario):
             return False
