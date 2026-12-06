@@ -262,3 +262,63 @@ class AgentWorld:
 
     def model_asked_for(self):
         return self.claude.options.model
+
+
+class FakeMainlineServer:
+    """An MCP server with the tools Mainline gives a coding agent, answering
+    as Mainline does: JSON text, and an error when it refuses."""
+
+    def __init__(self):
+        import json
+
+        from mcp.server.mcpserver import MCPServer
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        self.waiting = []
+        self.started = []
+        self.repos_seen = {"git@github.com:acme/shop.git"}
+        server = MCPServer("mainline")
+
+        @server.tool()
+        def claim_next_story(remote: str) -> str:
+            if remote not in self.repos_seen:
+                raise ToolError(json.dumps({"story": None, "message": "No team's GitHub app can see that repo."}))
+            if not self.waiting:
+                return json.dumps({"story": None, "message": "No story is waiting for a coding agent."})
+            story = self.waiting.pop(0)
+            return json.dumps({"story": story, "repo": "acme/shop"})
+
+        @server.tool()
+        def start_story(story_id: str) -> str:
+            self.started.append(story_id)
+            return json.dumps({"id": story_id, "status": "active"})
+
+        @server.tool()
+        def get_feature_file(story_id: str) -> str:
+            return feature_file("Shoppers can pay", ["Pay by card"])
+
+        self.server = server
+
+    def hand_over(self, title):
+        self.waiting.append({"id": STORY_ID, "short_id": STORY_ID[:8].upper(), "title": title, "scenarios": []})
+
+
+class MainlineWorld:
+    def __init__(self):
+        from mainline_cli.mainline import Mainline
+
+        self.fake = FakeMainlineServer()
+        self.output = []
+        self.mainline = Mainline(connect=lambda: self.fake.server, say=self.output.append)
+
+    def story_handed_over(self, title="Shoppers can pay"):
+        self.fake.hand_over(title)
+
+    def claim(self, remote="git@github.com:acme/shop.git"):
+        return self.mainline.claim(remote)
+
+    def started(self):
+        return list(self.fake.started)
+
+    def said(self, words):
+        return any(words in line for line in self.output)
