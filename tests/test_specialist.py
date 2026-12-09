@@ -36,3 +36,35 @@ def test_a_path_the_repository_lacks_is_passed_over(tmp_path):
     world.run("tester")
 
     assert world.tester_had() == ["checks/pay_check.txt"]
+
+
+def test_a_run_covers_the_one_scenario_it_is_given(tmp_path):
+    world = SpecialistWorld(tmp_path)
+    world.repo_with({"checks/pay_check.txt": "pays by card"}, tester_may_read=["checks"])
+    world.story_has(["Pay by card", "Pay by invoice"])
+
+    world.run("tester", scenario="Pay by invoice")
+
+    assert world.tester_worked_on() == ["Pay by invoice"]
+
+
+def test_a_scenario_the_story_lacks_starts_no_run(tmp_path):
+    world = SpecialistWorld(tmp_path)
+    world.repo_with({"checks/pay_check.txt": "pays by card"}, tester_may_read=["checks"])
+
+    world.run("tester", scenario="Pay by cheque")
+
+    assert world.code == 2
+    assert world.said("Pay by cheque")
+    assert world.tester_worked_on() == []
+
+
+def test_no_run_starts_without_an_api_key(tmp_path):
+    world = SpecialistWorld(tmp_path)
+    world.repo_with({"checks/pay_check.txt": "pays by card"}, tester_may_read=["checks"])
+
+    world.run("tester", env={})
+
+    assert world.code == 2
+    assert world.said("ANTHROPIC_API_KEY")
+    assert world.tester_worked_on() == []
