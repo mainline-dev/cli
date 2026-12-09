@@ -394,6 +394,7 @@ class FakeMainlineServer:
 
         self.waiting = []
         self.started = []
+        self.scenarios = ["Pay by card"]
         self.repos_seen = {"git@github.com:acme/shop.git"}
         server = MCPServer("mainline")
 
@@ -418,7 +419,7 @@ class FakeMainlineServer:
 
         @server.tool()
         def get_feature_file(story_id: str) -> str:
-            return feature_file("Shoppers can pay", ["Pay by card"])
+            return feature_file("Shoppers can pay", self.scenarios)
 
         self.server = server
 
@@ -521,12 +522,24 @@ class SpecialistWorld:
     def tester_read(self, path):
         return self.claude.files.get(path)
 
-    def run(self, capability):
+    def story_has(self, scenario_names):
+        self.fake.scenarios = list(scenario_names)
+
+    def run(self, capability, scenario="Pay by card", env=None):
         from mainline_cli.specialist import main
 
-        self.code = main([capability, STORY_ID], env={"ANTHROPIC_API_KEY": "sk-ant-test"}, cwd=str(self.root),
+        env = {"ANTHROPIC_API_KEY": "sk-ant-test"} if env is None else env
+        self.code = main([capability, STORY_ID, scenario], env=env, cwd=str(self.root),
                          say=self.output.append, sign_in=lambda server, say: FakeSignIn(self.fake.server),
                          claude=self.claude)
+
+    def tester_worked_on(self):
+        """The scenario each tester run was told to work on."""
+        told = "Work on this scenario only:\n\nScenario: "
+        return [prompt.split(told, 1)[1].splitlines()[0] for prompt in self.claude.prompts if told in prompt]
+
+    def said(self, words):
+        return any(words in line for line in self.output)
 
     def tester_had_scenario(self, name):
         return any(f"Scenario: {name}" in text for text in self.claude.files.values())
