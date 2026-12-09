@@ -11,6 +11,7 @@ the clone's own .git/info/exclude, so git never sees them and they are never
 committed: Mainline keeps the scenarios, the repository keeps the tests."""
 
 import glob
+import io
 import json
 import os
 import pathlib
@@ -18,6 +19,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import tomllib
 
@@ -217,20 +219,22 @@ class GitRepo:
     def tester_copy(self):
         """A plain folder, outside the repository and without git, holding
         only what [tests] tester_may_read names (the test folders unless it
-        says otherwise) and Mainline's feature file. The tester works there,
-        so the application's source isn't there to read."""
+        says otherwise), as last committed, and Mainline's feature file. The
+        tester works there, so the application's source isn't there to read,
+        nor any history to read it from."""
         copy = TesterCopy(pathlib.Path(tempfile.mkdtemp(prefix="mainline-tester-")))
-        listed = self._git("ls-files", "--cached", "--others", "--exclude-standard", "--",
-                           *self.tester_may_read()).splitlines()
+        there = [path for path in self.tester_may_read() if self._git("ls-tree", "--name-only", "HEAD", "--", path)]
+        if there:
+            archive = subprocess.run(["git", "archive", "--format=tar", "HEAD", "--", *there],
+                                     cwd=self.root, capture_output=True, check=True).stdout
+            with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+                tar.extractall(copy.root, filter="data")
         if self.feature_path:
-            listed.append(self.feature_path)
-        for path in dict.fromkeys(listed):
-            source = pathlib.Path(self.root, path)
-            if source.is_file():
-                target = copy.root / path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, target)
-                copy.started[path] = source.read_bytes()
+            target = copy.root / self.feature_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(pathlib.Path(self.root, self.feature_path), target)
+        copy.started = {str(path.relative_to(copy.root)): path.read_bytes()
+                        for path in copy.root.rglob("*") if path.is_file()}
         return copy
 
     def tester_may_read(self):

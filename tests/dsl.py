@@ -514,6 +514,13 @@ class SpecialistWorld:
         git("add", "-A")
         git("commit", "-q", "-m", "start")
 
+    def left_uncommitted(self, files):
+        for path, text in files.items():
+            (self.root / path).write_text(text)
+
+    def tester_read(self, path):
+        return self.claude.files.get(path)
+
     def run(self, capability):
         from mainline_cli.specialist import main
 
