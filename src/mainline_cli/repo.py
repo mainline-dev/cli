@@ -220,8 +220,8 @@ class GitRepo:
         says otherwise) and Mainline's feature file. The tester works there,
         so the application's source isn't there to read."""
         copy = TesterCopy(pathlib.Path(tempfile.mkdtemp(prefix="mainline-tester-")))
-        paths = self.tests.get("tester_may_read", list(self.layout.tests))
-        listed = self._git("ls-files", "--cached", "--others", "--exclude-standard", "--", *paths).splitlines()
+        listed = self._git("ls-files", "--cached", "--others", "--exclude-standard", "--",
+                           *self.tester_may_read()).splitlines()
         if self.feature_path:
             listed.append(self.feature_path)
         for path in dict.fromkeys(listed):
@@ -232,6 +232,11 @@ class GitRepo:
                 shutil.copy2(source, target)
                 copy.started[path] = source.read_bytes()
         return copy
+
+    def tester_may_read(self):
+        """The paths a tester may read: what [tests] tester_may_read names,
+        or the test folders when it names nothing."""
+        return self.tests.get("tester_may_read", list(self.layout.tests))
 
     def copy_back(self, copy):
         """Brings the tester's changes in the test folders back into the

@@ -449,3 +449,85 @@ class MainlineWorld:
 
     def logged(self, words):
         return any(words in line for line in self.log)
+
+
+class WatchingClaude(ScriptedClaude):
+    """A scripted Claude that notes, as it is asked to work, every file in
+    the folder it was started in."""
+
+    def __init__(self):
+        super().__init__([], "claude-opus-5-5", 0.0, [])
+        self.folder = None
+        self.files = {}
+
+    async def query(self, prompt):
+        import pathlib
+
+        await super().query(prompt)
+        self.folder = pathlib.Path(self.options.cwd).resolve()
+        self.files = {str(path.relative_to(self.folder)): path.read_text()
+                      for path in self.folder.rglob("*") if path.is_file()}
+
+
+class FakeSignIn:
+    """A sign-in that is already done, to a fake Mainline."""
+
+    def __init__(self, server):
+        self.server = server
+
+    def connect(self):
+        return self.server
+
+    def close(self):
+        pass
+
+
+class SpecialistWorld:
+    """One run of mainline-specialist in a made-up repository, against a
+    fake Mainline and a scripted Claude."""
+
+    CONFIG = 'trunk = "master"\n\n[tests]\nrun_one = "true"\nrun_all = "true"\ntester_may_read = {paths}\n'
+
+    def __init__(self, root):
+        import pathlib
+
+        self.root = pathlib.Path(root).resolve()
+        self.fake = FakeMainlineServer()
+        self.claude = WatchingClaude()
+        self.output = []
+        self.code = None
+
+    def repo_with(self, files, tester_may_read):
+        import json
+        import subprocess
+
+        def git(*args):
+            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+
+        git("init", "-q", "-b", "master")
+        git("config", "user.email", "specialist@example.com")
+        git("config", "user.name", "Specialist")
+        (self.root / ".mainline.toml").write_text(self.CONFIG.format(paths=json.dumps(tester_may_read)))
+        for path, text in files.items():
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(text)
+        git("add", "-A")
+        git("commit", "-q", "-m", "start")
+
+    def run(self, capability):
+        from mainline_cli.specialist import main
+
+        self.code = main([capability, STORY_ID], env={"ANTHROPIC_API_KEY": "sk-ant-test"}, cwd=str(self.root),
+                         say=self.output.append, sign_in=lambda server, say: FakeSignIn(self.fake.server),
+                         claude=self.claude)
+
+    def tester_had_scenario(self, name):
+        return any(f"Scenario: {name}" in text for text in self.claude.files.values())
+
+    def tester_had(self):
+        """Every file in the tester's folder, Mainline's feature file aside."""
+        return sorted(path for path in self.claude.files if not path.endswith(".feature"))
+
+    def tester_worked_outside_the_repo(self):
+        folder = self.claude.folder
+        return folder is not None and folder != self.root and self.root not in folder.parents
