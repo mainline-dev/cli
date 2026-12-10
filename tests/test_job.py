@@ -110,3 +110,13 @@ def test_the_launcher_is_told_which_image_to_run(tmp_path):
     world.ask_for_mounts()
 
     assert world.image() == "mainline/specialist:0.3.1"
+
+
+def test_the_launcher_is_told_which_capability_to_run(tmp_path):
+    world = JobWorld(tmp_path)
+    world.checkout_with(["checks/pay_check.txt"])
+    world.job()
+
+    world.ask_for_mounts()
+
+    assert world.capability() == "tester"
