@@ -58,10 +58,10 @@ def main(argv=None, env=None, cwd=None, say=print, sign_in=None, claude=None):
                                      all_readable=True)
         tester = ClaudeAgent("tester", layout, model=args.model, commands={}, record=mainline.record,
                              say=say, client=claude, prompt=BLIND_TESTER)
-        tester.work_on(story, scenario, feature, brief={**repo.tester_brief(), "existing_tests_stay": True})
+        ran = tester.work_on(story, scenario, feature, brief={**repo.tester_brief(), "existing_tests_stay": True})
     finally:
         signed_in.close()
-    say(f"The tester worked in {folder.root}.")
+    say(f"The tester worked on '{scenario.name}' with {ran['model']} for ${ran['cost_usd']:.2f}, in {folder.root}.")
     return 0
 
 

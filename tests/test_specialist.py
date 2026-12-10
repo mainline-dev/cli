@@ -99,3 +99,14 @@ def test_the_tester_may_search_the_whole_of_its_folder(tmp_path):
     world.run("tester")
 
     assert world.tester_was() == ["allowed", "refused"]
+
+
+def test_a_run_says_the_model_that_served_it_and_what_it_cost(tmp_path):
+    world = SpecialistWorld(tmp_path)
+    world.repo_with({"checks/pay_check.txt": "pays by card"}, tester_may_read=["checks"])
+    world.claude_serves("claude-fable-5-2", cost_usd=0.37)
+
+    world.run("tester")
+
+    assert world.said("claude-fable-5-2")
+    assert world.said("$0.37")
