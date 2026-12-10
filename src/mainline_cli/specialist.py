@@ -45,10 +45,10 @@ def takes_a_note(given):
     return given.capability == "builder" or given.step == "do"
 
 
-def main(argv=None, env=None, cwd=None, say=print, claude=None, changed=None, diff=None):
+def main(argv=None, env=None, cwd=None, say=print, claude=None, changed=None, diff=None, untracked=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["mounts"]:
-        return job.mounts(argv[1:], say)
+        return job.mounts(argv[1:], (lambda: sys.stdin.read() if untracked is None else untracked), say)
     if argv[:1] == ["commits"]:
         return job.commits(argv[1:], say)
     if argv[:1] == ["check"]:
