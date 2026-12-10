@@ -86,14 +86,21 @@ suite with `{suite}`, and keep going until both pass. Do not commit: the runner 
 
 # The only built-in tools a specialist is started with. It has no shell.
 FILE_TOOLS = ("Read", "Write", "Edit")
+READ_TOOLS = ("Read",)
+# How Claude Code hands in an answer that has a form.
+HANDS_IN = "StructuredOutput"
 
 
 class ClaudeAgent:
-    def __init__(self, role, layout, model, commands, record, say, client=None, prompt=None, own_tools=False):
+    def __init__(self, role, layout, model, commands, record, say, client=None, prompt=None, tools=None, form=None):
+        """A specialist is given its built-in tools, and has its own for
+        finding its way round. The runner's agents have Claude Code's."""
         self.role = role
         self.prompt = prompt
-        self.own_tools = own_tools
+        self.tools = tools
+        self.form = form or (CHANGED_TESTS if role == "tester" and not tools else None)
         self.said, self.outcome = "", None  # the last run's closing words, and how it ended
+        self.handed_in = {}  # the last run's answer, when it has a form
         self.layout = layout
         self.model = model
         self.commands = commands
@@ -101,12 +108,16 @@ class ClaudeAgent:
         self.record = record
         self.story_id = None
         self.guard = ToolGuard(role, layout, lambda what, details: self.record(self.story_id, what, details),
-                               commands=commands, only={*FILE_TOOLS, *files.NAMES} if own_tools else None)
+                               commands=commands,
+                               only={*tools, *files.NAMES, *([HANDS_IN] if form else [])} if tools else None)
         self.client = client or ClaudeSDKClient
 
     def work_on(self, story, scenario, feature, brief=None):
+        return self.ask(story, self._prompt(story, scenario, feature) + _brief(brief))
+
+    def ask(self, story, question):
         self.story_id = story["id"]
-        return asyncio.run(self._work(story, scenario, feature, brief))
+        return asyncio.run(self._work(question))
 
     def options(self):
         role_prompt = self.prompt or (TESTER if self.role == "tester" else BUILDER).format(**self.commands)
@@ -118,11 +129,10 @@ class ClaudeAgent:
             can_use_tool=self.guard.can_use_tool,
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[self._hook])]},
             # A specialist takes nothing from the checkout: its settings can hold hooks, which run commands.
-            setting_sources=[] if self.own_tools else ["project"],
-            mcp_servers={"files": files.server(self.layout.root)} if self.own_tools else {},
-            tools=list(FILE_TOOLS) if self.own_tools else None,
-            # The runner's tester fills in a form. A specialist ends in its own words.
-            output_format=CHANGED_TESTS if self.role == "tester" and not self.own_tools else None,
+            setting_sources=[] if self.tools else ["project"],
+            mcp_servers={"files": files.server(self.layout.root)} if self.tools else {},
+            tools=list(self.tools) if self.tools else None,
+            output_format=self.form,
         )
 
     async def _hook(self, hook_input, tool_use_id, context):
@@ -132,10 +142,10 @@ class ClaudeAgent:
                                            "permissionDecisionReason": decision.message}}
         return {}
 
-    async def _work(self, story, scenario, feature, brief=None):
-        model, cost, changed, said, outcome = self.model, 0.0, [], "", "finished"
+    async def _work(self, question):
+        model, cost, handed_in, said, outcome = self.model, 0.0, {}, "", "finished"
         async with self.client(options=self.options()) as claude:
-            await claude.query(self._prompt(story, scenario, feature) + _brief(brief))
+            await claude.query(question)
             async for message in claude.receive_response():
                 if isinstance(message, AssistantMessage):
                     model = message.model or model
@@ -150,13 +160,13 @@ class ClaudeAgent:
                     cost = message.total_cost_usd or 0.0
                     said = said or (message.result or "").strip()
                     if isinstance(message.structured_output, dict):
-                        changed = message.structured_output.get("changed_tests", [])
+                        handed_in = message.structured_output
                     if message.is_error:
                         outcome = f"stopped: {message.subtype}"
                         self.say(f"  {self.role} stopped: {message.subtype}")
-        self.said, self.outcome = said, outcome
+        self.said, self.outcome, self.handed_in = said, outcome, handed_in
         ran = {"model": model, "cost_usd": cost}
-        return {**ran, "changed_tests": changed} if self.role == "tester" else ran
+        return {**ran, "changed_tests": handed_in.get("changed_tests", [])} if self.role == "tester" else ran
 
     def _prompt(self, story, scenario, feature):
         whole = f"The whole feature file, from Mainline:\n\n{feature}\n\n" if feature else ""

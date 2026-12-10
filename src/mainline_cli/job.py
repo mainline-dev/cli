@@ -6,6 +6,8 @@ the specialist's container may see.
       print the `docker run` arguments, one to a line, that mount the job's
       paths from the checkout at /work and mask the folders held back,
       then the image to run, then the capability
+  mainline-specialist commits JOB
+      print the commits of the story a reviewer's job covers, one to a line
   mainline-specialist check JOB
       read the paths a run changed, one to a line, and fail if any is
       outside the paths the job lets it edit"""
@@ -14,8 +16,13 @@ import argparse
 import dataclasses
 import json
 import os
+import re
 
-FIELDS = ("capability", "image", "story", "scenario", "expected", "model", "plays", "may_read", "may_not_read", "may_edit")
+FIELDS = ("capability", "image", "story", "expected", "model", "plays", "may_read", "may_not_read", "may_edit")
+# A tester or a builder works on one scenario. A reviewer reads a whole story.
+COVERS = {"reviewer": ("scenarios", "commits")}
+ONE_SCENARIO = ("scenario",)
+FULL_HASH = re.compile(r"[0-9a-f]{40}")
 WORK = "/work"
 
 
@@ -28,13 +35,15 @@ class Job:
     capability: str
     image: str  # the specialist's image and its exact version, so every machine runs the same one
     story: dict
-    scenario: dict
     expected: str
     model: str
     plays: tuple
     may_read: tuple
     may_not_read: tuple
     may_edit: tuple
+    scenario: dict | None = None
+    scenarios: tuple = ()
+    commits: tuple = ()
     signature: object = None  # Mainline's, once it signs jobs; the launcher will check it
 
     @classmethod
@@ -44,10 +53,11 @@ class Job:
                 given = json.load(file)
         except (OSError, ValueError) as error:
             raise NotAJob(f"{path} is not a job file: {error}") from error
-        missing = [field for field in FIELDS if field not in given]
+        wanted = FIELDS + COVERS.get(given.get("capability"), ONE_SCENARIO)
+        missing = [field for field in wanted if field not in given]
         if missing:
             raise NotAJob(f"{path} is not a whole job: it has no {', '.join(missing)}.")
-        return cls(**{field: given[field] for field in FIELDS}, signature=given.get("signature"))
+        return cls(**{field: given[field] for field in wanted}, signature=given.get("signature"))
 
     def may_change(self, path):
         return any(_inside(path, editable) for editable in self.may_edit)
@@ -93,6 +103,24 @@ def mounts(argv, say):
         return 2
     for argument in [*arguments, job.image, job.capability]:
         say(argument)
+    return 0
+
+
+def commits(argv, say):
+    parse = argparse.ArgumentParser(prog="mainline-specialist commits")
+    parse.add_argument("job")
+    args = parse.parse_args(argv)
+    try:
+        job = Job.read(args.job)
+    except NotAJob as refusal:
+        say(str(refusal))
+        return 2
+    # The launcher hands these to git, so nothing but a hash gets through.
+    if not job.commits or not all(FULL_HASH.fullmatch(str(commit)) for commit in job.commits):
+        say("The job's commits are not all full hashes.")
+        return 2
+    for commit in job.commits:
+        say(commit)
     return 0
 
 
