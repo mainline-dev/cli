@@ -86,8 +86,9 @@ def _paths_in(command):
 
 
 class ToolGuard:
-    def __init__(self, role, layout, record, commands=None):
+    def __init__(self, role, layout, record, commands=None, only=None):
         self.commands = commands or {}
+        self.only = only  # every tool this agent may use at all, or None for no such limit
         self.role = role
         self.layout = layout
         self.record = record
@@ -121,6 +122,9 @@ class ToolGuard:
         return {}
 
     def refusal(self, tool_name, tool_input):
+        if self.only is not None and tool_name not in self.only:
+            return f"The {self.role} reads and writes files, and lists and searches them with its own tools. " \
+                   "It has nothing else."
         if tool_name in NEVER:
             return f"The {self.role} works alone, without subagents."
         if tool_name == "Bash" and self._own_command(tool_input.get("command", "")):

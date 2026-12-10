@@ -65,6 +65,10 @@ not change feature files or step definitions: they are the tester's. Run the sce
 suite with `{suite}`, and keep going until both pass. Do not commit: the runner commits once both pass."""
 
 
+# The only built-in tools a specialist is started with. It has no shell.
+FILE_TOOLS = ("Read", "Write", "Edit")
+
+
 class ClaudeAgent:
     def __init__(self, role, layout, model, commands, record, say, client=None, prompt=None, own_tools=False):
         self.role = role
@@ -78,7 +82,7 @@ class ClaudeAgent:
         self.record = record
         self.story_id = None
         self.guard = ToolGuard(role, layout, lambda what, details: self.record(self.story_id, what, details),
-                               commands=commands)
+                               commands=commands, only={*FILE_TOOLS, *files.NAMES} if own_tools else None)
         self.client = client or ClaudeSDKClient
 
     def work_on(self, story, scenario, feature, brief=None):
@@ -96,6 +100,7 @@ class ClaudeAgent:
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[self._hook])]},
             setting_sources=["project"],
             mcp_servers={"files": files.server(self.layout.root)} if self.own_tools else {},
+            tools=list(FILE_TOOLS) if self.own_tools else None,
             # The runner's tester fills in a form. A specialist ends in its own words.
             output_format=CHANGED_TESTS if self.role == "tester" and not self.own_tools else None,
         )
