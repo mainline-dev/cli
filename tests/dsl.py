@@ -516,6 +516,17 @@ def a_builder_job(**parts):
                     "may_edit": ["engine", "checks/wiring"], **parts})
 
 
+def a_reviewer_job(scenarios=("Pay by card",), without=(), **parts):
+    """A whole job for the reviewer: it covers the story, so it has every
+    scenario and the story's commits, and it may change nothing."""
+    job = a_job(**{"capability": "reviewer", "expected": "At most five heads-ups, each with a source.",
+                   "scenarios": [a_job(scenario=name)["scenario"] for name in scenarios], "commits": ["a" * 40],
+                   "may_read": ["."], "may_not_read": [".git"], "may_edit": [], **parts})
+    for field in ("scenario", *without):
+        del job[field]
+    return job
+
+
 class SpecialistWorld:
     """One run of the specialist on a job, in a made-up working folder,
     against a scripted Claude."""
@@ -531,6 +542,8 @@ class SpecialistWorld:
         self.output = []
         self.code = None
         self.note_file = None
+        self.diff_text = ""
+        self.at = None
         self.job()
 
     def folder_with(self, files):
@@ -552,6 +565,36 @@ class SpecialistWorld:
         import json
 
         self.job_file.write_text(json.dumps(a_builder_job(**parts)))
+
+    def reviewer_job(self, **parts):
+        import json
+
+        self.job_file.write_text(json.dumps(a_reviewer_job(**parts)))
+
+    def diff(self, text):
+        """The story's diff, as the launcher hands it over."""
+        self.diff_text = text
+
+    def checkout_is_at(self, commit):
+        self.at = commit
+
+    def reviewer_leaves(self, heads_up, quote, reason="It matters.", code=None, scenario=None, play=False):
+        """The reviewer leaves a heads-up that quotes a file, a scenario or
+        one of its plays."""
+        kind = "code" if code else "scenario" if scenario else "play"
+        self.claude.structured = self.claude.structured or {"heads_ups": []}
+        self.claude.structured["heads_ups"].append(
+            {"heads_up": heads_up, "reason": reason, "source": kind, "where": code or scenario or "", "quote": quote})
+
+    def heads_ups(self):
+        """What each heads-up in the answer says."""
+        return [left["heads_up"] for left in self.answer()["heads_ups"]]
+
+    def sources(self):
+        return [left["source"] for left in self.answer()["heads_ups"]]
+
+    def reviewer_ran(self):
+        return bool(self.claude.prompts)
 
     def note(self, words):
         """A note handed over beside the job."""
@@ -594,8 +637,9 @@ class SpecialistWorld:
 
         env = {"ANTHROPIC_API_KEY": "sk-ant-test"} if env is None else env
         note = [] if self.note_file is None else ["--note", str(self.note_file)]
-        self.code = main([capability, str(self.job_file), *note], env=env, cwd=str(self.work),
-                         say=self.output.append, claude=self.claude)
+        at = [] if self.at is None else ["--at", self.at]
+        self.code = main([capability, str(self.job_file), *note, *at], env=env, cwd=str(self.work),
+                         say=self.output.append, claude=self.claude, diff=self.diff_text)
 
     def tester_worked_on(self):
         """The scenario each tester run was told to work on."""
@@ -631,6 +675,10 @@ class SpecialistWorld:
         would leave the choice to Claude Code."""
         return self.claude.options.setting_sources
 
+    reviewer_will_try = tester_will_try
+    reviewer_was = tester_was
+    reviewer_was_given = tester_was_given
+    reviewer_was_told = tester_was_told
     builder_will_try = tester_will_try
     builder_was = tester_was
     builder_was_given = tester_was_given
@@ -666,6 +714,11 @@ class JobWorld:
 
         self.job_file.write_text(json.dumps(a_builder_job(**parts)))
 
+    def reviewer_job(self, **parts):
+        import json
+
+        self.job_file.write_text(json.dumps(a_reviewer_job(**parts)))
+
     def _run(self, argv, changed=None):
         from mainline_cli.specialist import main
 
@@ -676,6 +729,9 @@ class JobWorld:
         """The checkout is at one path on the developer's machine and seen
         at another by whoever works the mounts out."""
         self._run(["mounts", str(self.job_file), "--checkout", "/home/dev/shop", "--seen-at", str(self.checkout)])
+
+    def ask_for_commits(self):
+        self._run(["commits", str(self.job_file)])
 
     def mounted(self):
         """Each path of the checkout the container is given, and whether it
