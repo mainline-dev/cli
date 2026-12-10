@@ -460,6 +460,7 @@ class WatchingClaude(ScriptedClaude):
         super().__init__([], "claude-opus-5-5", 0.0, [])
         self.folder = None
         self.files = {}
+        self.listed = None
 
     async def query(self, prompt):
         import pathlib
@@ -471,6 +472,18 @@ class WatchingClaude(ScriptedClaude):
                        for tool, asked in self.script]
         self.files = {str(path.relative_to(self.folder)): path.read_text()
                       for path in self.folder.rglob("*") if path.is_file()}
+        self.listed = await self._list_with_own_tool()
+
+    async def _list_with_own_tool(self):
+        """What the specialist's own list tool answers, or None without one."""
+        from mcp import Client
+
+        own = (self.options.mcp_servers or {}).get("files")
+        if own is None:
+            return None
+        async with Client(own["instance"]) as client:
+            answer = await client.call_tool("list_files", {})
+        return "".join(getattr(block, "text", "") for block in answer.content).splitlines()
 
 
 class FakeSignIn:
@@ -562,6 +575,12 @@ class SpecialistWorld:
     def tester_had(self):
         """Every file in the tester's folder, Mainline's feature file aside."""
         return sorted(path for path in self.claude.files if not path.endswith(".feature"))
+
+    def tester_could_list(self):
+        """What the tester's own list tool showed it, Mainline's feature
+        file aside. None when it had no such tool."""
+        listed = self.claude.listed
+        return listed and sorted(path for path in listed if not path.endswith(".feature"))
 
     def tester_worked_outside_the_repo(self):
         folder = self.claude.folder
