@@ -5,7 +5,10 @@ scenario and suite commands. The builder may not change feature files
 or step definitions, so it can't make a scenario pass by changing it. Every
 path is resolved against the repository first, so ../ can't get round either
 rule, and a shell command is checked for the paths it names. Each refusal is
-recorded."""
+recorded.
+
+A specialist, of any role, is kept to its job instead: it reads its own folder
+and changes only the paths the job lets it edit."""
 
 import os
 import re
@@ -29,8 +32,9 @@ class Layout:
     features: str = ".mainline/features"
     steps: str | tuple = "features/step_definitions"
     tests: tuple = ("features", "test", "tests", "spec")
-    # The root is a tester's own folder, which holds only what it may read.
-    all_readable: bool = False
+    # A specialist's root is its own folder, which holds only what it may read.
+    # These are the paths in it that its job lets it edit. None for the runner.
+    may_edit: tuple | None = None
 
     @classmethod
     def default(cls, root):
@@ -57,8 +61,8 @@ class Layout:
     def is_test(self, rel):
         return _within(rel, self.features) or any(_within(rel, folder) for folder in self.tests)
 
-    def is_readable(self, rel):
-        return self.all_readable or self.is_test(rel)
+    def is_editable(self, rel):
+        return any(_within(rel, os.path.normpath(path)) for path in self.may_edit)
 
 
 def _within(rel, folder):
@@ -125,6 +129,8 @@ class ToolGuard:
         if self.only is not None and tool_name not in self.only:
             return f"The {self.role} reads and writes files, and lists and searches them with its own tools. " \
                    "It has nothing else."
+        if self.layout.may_edit is not None:
+            return self._specialist(tool_name, tool_input)
         if tool_name in NEVER:
             return f"The {self.role} works alone, without subagents."
         if tool_name == "Bash" and self._own_command(tool_input.get("command", "")):
@@ -133,15 +139,25 @@ class ToolGuard:
             return self._tester(tool_name, tool_input)
         return self._builder(tool_name, tool_input)
 
+    def _specialist(self, tool_name, tool_input):
+        layout = self.layout
+        if tool_name in READS and layout.relative(tool_input.get(READS[tool_name], "")) is None:
+            return f"The {self.role} reads only its own folder."
+        if tool_name in WRITES:
+            rel = layout.relative(tool_input.get(WRITES[tool_name], ""))
+            if rel is None or layout.is_feature(rel) or not layout.is_editable(rel):
+                return f"The {self.role} may change only: {', '.join(layout.may_edit)}. Feature files never change."
+        return None
+
     def _tester(self, tool_name, tool_input):
         layout = self.layout
         only_tests = "The tester reads only the tests and feature files, and writes only tests."
         if tool_name in READS:
             rel = layout.relative(tool_input.get(READS[tool_name], ""))
-            return None if rel is not None and layout.is_readable(rel) else only_tests
+            return None if rel is not None and layout.is_test(rel) else only_tests
         if tool_name in SEARCHES:
             rel = layout.relative(_search_base(tool_name, tool_input))
-            return None if rel is not None and layout.is_readable(rel) else only_tests
+            return None if rel is not None and layout.is_test(rel) else only_tests
         if tool_name in WRITES:
             rel = layout.relative(tool_input.get(WRITES[tool_name], ""))
             if rel is None or not layout.is_test(rel) or layout.is_feature(rel):
