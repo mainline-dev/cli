@@ -1,0 +1,108 @@
+"""A job: everything one specialist run is given. Mainline writes it, the
+main agent carries it unchanged, and the launcher reads it to decide what
+the specialist's container may see.
+
+  mainline-specialist mounts JOB --checkout PATH --seen-at PATH
+      print the `docker run` arguments, one to a line, that mount the job's
+      paths from the checkout at /work and mask the folders held back
+  mainline-specialist check JOB
+      read the paths a run changed, one to a line, and fail if any is
+      outside the paths the job lets it edit"""
+
+import argparse
+import dataclasses
+import json
+import os
+
+FIELDS = ("capability", "story", "scenario", "expected", "model", "plays", "may_read", "may_not_read", "may_edit")
+WORK = "/work"
+
+
+class NotAJob(Exception):
+    pass
+
+
+@dataclasses.dataclass(frozen=True)
+class Job:
+    capability: str
+    story: dict
+    scenario: dict
+    expected: str
+    model: str
+    plays: tuple
+    may_read: tuple
+    may_not_read: tuple
+    may_edit: tuple
+    signature: object = None  # Mainline's, once it signs jobs; the launcher will check it
+
+    @classmethod
+    def read(cls, path):
+        try:
+            with open(path) as file:
+                given = json.load(file)
+        except (OSError, ValueError) as error:
+            raise NotAJob(f"{path} is not a job file: {error}") from error
+        missing = [field for field in FIELDS if field not in given]
+        if missing:
+            raise NotAJob(f"{path} is not a whole job: it has no {', '.join(missing)}.")
+        return cls(**{field: given[field] for field in FIELDS}, signature=given.get("signature"))
+
+    def may_change(self, path):
+        return any(_inside(path, editable) for editable in self.may_edit)
+
+    def mounts(self, checkout, seen_at):
+        """The `docker run` arguments for this job. `checkout` is the
+        repository's path on the developer's machine, `seen_at` is where
+        this program can see it. A path the checkout lacks is passed over:
+        Docker would create it there otherwise."""
+        arguments = []
+        for path in self.may_read:
+            if os.path.exists(os.path.join(seen_at, path)):
+                readonly = "" if self.may_change(path) else ",readonly"
+                arguments += ["--mount", f"type=bind,source={checkout}/{path},target={WORK}/{path}{readonly}"]
+        for path in self.may_not_read:
+            there = os.path.join(seen_at, path)
+            if os.path.isfile(there):
+                raise NotAJob(f"{path} is a file. Only a folder can be held back: move it into one of its own.")
+            if os.path.isdir(there) and any(_inside(path, readable) for readable in self.may_read):
+                arguments += ["--tmpfs", f"{WORK}/{path}:ro"]
+        return arguments
+
+
+def _inside(path, folder):
+    path, folder = os.path.normpath(path), os.path.normpath(folder)
+    return folder == "." or path == folder or path.startswith(folder + os.sep)
+
+
+def mounts(argv, say):
+    parse = argparse.ArgumentParser(prog="mainline-specialist mounts")
+    parse.add_argument("job")
+    parse.add_argument("--checkout", required=True, help="the repository's path on the developer's machine")
+    parse.add_argument("--seen-at", required=True, help="where this program can see that repository")
+    args = parse.parse_args(argv)
+    try:
+        arguments = Job.read(args.job).mounts(args.checkout.rstrip("/"), args.seen_at)
+    except NotAJob as refusal:
+        say(str(refusal))
+        return 2
+    for argument in arguments:
+        say(argument)
+    return 0
+
+
+def check(argv, changed, say):
+    parse = argparse.ArgumentParser(prog="mainline-specialist check")
+    parse.add_argument("job")
+    args = parse.parse_args(argv)
+    try:
+        job = Job.read(args.job)
+    except NotAJob as refusal:
+        say(str(refusal))
+        return 2
+    outside = [path for path in changed.splitlines() if path and not job.may_change(path)]
+    if outside:
+        say(f"The {job.capability} may not change these, and did:")
+        for path in outside:
+            say(f"  {path}")
+        return 1
+    return 0

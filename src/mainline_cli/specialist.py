@@ -13,6 +13,7 @@ import dataclasses
 import os
 import sys
 
+from mainline_cli import job
 from mainline_cli.cli import DEFAULT_MODEL, DEFAULT_SERVER
 from mainline_cli.repo import GitRepo
 from mainline_cli.scenarios import scenarios_in
@@ -31,12 +32,17 @@ def parser():
     return parse
 
 
-def main(argv=None, env=None, cwd=None, say=print, sign_in=None, claude=None):
+def main(argv=None, env=None, cwd=None, say=print, sign_in=None, claude=None, changed=None):
     from mainline_cli.agents import BLIND_TESTER, ClaudeAgent
     from mainline_cli.mainline import Mainline
     from mainline_cli.sign_in import SignIn
 
-    args = parser().parse_args(sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["mounts"]:
+        return job.mounts(argv[1:], say)
+    if argv[:1] == ["check"]:
+        return job.check(argv[1:], (sys.stdin.read() if changed is None else changed), say)
+    args = parser().parse_args(argv)
     env = os.environ if env is None else env
     if not env.get("ANTHROPIC_API_KEY"):
         say("Set ANTHROPIC_API_KEY in the environment first. The specialist reads it from there and nowhere else.")

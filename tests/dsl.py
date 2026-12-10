@@ -566,3 +566,70 @@ class SpecialistWorld:
     def tester_worked_outside_the_repo(self):
         folder = self.claude.folder
         return folder is not None and folder != self.root and self.root not in folder.parents
+
+
+class JobWorld:
+    """A job file beside a made-up checkout, and what the launcher is told
+    to do with them."""
+
+    def __init__(self, root):
+        import pathlib
+
+        self.root = pathlib.Path(root).resolve()
+        self.checkout = self.root / "checkout"
+        self.job_file = self.root / "job.json"
+        self.output = []
+        self.code = None
+
+    def checkout_with(self, paths):
+        for path in paths:
+            (self.checkout / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.checkout / path).write_text("x")
+
+    def job(self, may_read=("checks",), may_not_read=(), may_edit=("checks",), without=(), **more):
+        import json
+
+        job = {"capability": "tester",
+               "story": {"id": STORY_ID, "short_id": "04BE01C9", "title": "Checkout"},
+               "scenario": {"name": "Pay by card", "text": "Given a shopper with a basket"},
+               "expected": "One new test that fails because the behaviour is missing.",
+               "model": "claude-opus-5-5", "plays": [],
+               "may_read": list(may_read), "may_not_read": list(may_not_read), "may_edit": list(may_edit),
+               "signature": None, **more}
+        for field in without:
+            del job[field]
+        self.job_file.write_text(json.dumps(job))
+
+    def _run(self, argv, changed=None):
+        from mainline_cli.specialist import main
+
+        self.output = []
+        self.code = main(argv, say=self.output.append, changed=changed)
+
+    def ask_for_mounts(self):
+        """The checkout is at one path on the developer's machine and seen
+        at another by whoever works the mounts out."""
+        self._run(["mounts", str(self.job_file), "--checkout", "/home/dev/shop", "--seen-at", str(self.checkout)])
+
+    def mounted(self):
+        """Each path of the checkout the container is given, and whether it
+        may write there."""
+        given = {}
+        for flag, value in zip(self.output, self.output[1:]):
+            if flag == "--mount":
+                parts = dict(part.split("=", 1) for part in value.split(",") if "=" in part)
+                path = parts["source"].removeprefix("/home/dev/shop/")
+                assert parts["target"] == f"/work/{path}"
+                given[path] = "read" if value.endswith(",readonly") else "write"
+        return given
+
+    def masked(self):
+        """The folders covered by an empty mount."""
+        return sorted(value.split(":")[0].removeprefix("/work/")
+                      for flag, value in zip(self.output, self.output[1:]) if flag == "--tmpfs")
+
+    def check_changes(self, paths):
+        self._run(["check", str(self.job_file)], changed="".join(f"{path}\n" for path in paths))
+
+    def said(self, words):
+        return any(words in line for line in self.output)
