@@ -110,3 +110,13 @@ def test_a_run_says_the_model_that_served_it_and_what_it_cost(tmp_path):
 
     assert world.said("claude-fable-5-2")
     assert world.said("$0.37")
+
+
+def test_the_tester_reads_its_folder_by_full_path(tmp_path):
+    world = SpecialistWorld(tmp_path)
+    world.repo_with({"checks/pay_check.txt": "pays by card"}, tester_may_read=["checks"])
+    world.tester_will_try("Read", {"file_path": "{folder}/checks/pay_check.txt"})
+
+    world.run("tester")
+
+    assert world.tester_was() == ["allowed"]

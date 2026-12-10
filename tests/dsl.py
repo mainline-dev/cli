@@ -466,6 +466,9 @@ class WatchingClaude(ScriptedClaude):
 
         await super().query(prompt)
         self.folder = pathlib.Path(self.options.cwd).resolve()
+        # Claude names files by their full, resolved path, as the SDK does.
+        self.script = [(tool, {key: value.replace("{folder}", str(self.folder)) for key, value in asked.items()})
+                       for tool, asked in self.script]
         self.files = {str(path.relative_to(self.folder)): path.read_text()
                       for path in self.folder.rglob("*") if path.is_file()}
 
