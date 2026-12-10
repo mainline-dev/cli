@@ -527,6 +527,18 @@ def a_reviewer_job(scenarios=("Pay by card",), without=(), **parts):
     return job
 
 
+def a_refactorer_job(step="suggest", without=(), **parts):
+    """A whole job for one of the refactorer's steps. Both name the code it
+    may tidy. Only a suggestion has the story's scenarios and commits."""
+    job = a_builder_job(**{"capability": "refactorer", "step": step, "expected": "Tidier code, and a green suite.",
+                           **parts})
+    if step == "suggest":
+        job.update(scenarios=[job["scenario"]], commits=["a" * 40])
+    for field in ("scenario", *without):
+        del job[field]
+    return job
+
+
 class SpecialistWorld:
     """One run of the specialist on a job, in a made-up working folder,
     against a scripted Claude."""
@@ -571,6 +583,11 @@ class SpecialistWorld:
 
         self.job_file.write_text(json.dumps(a_reviewer_job(**parts)))
 
+    def refactorer_job(self, **parts):
+        import json
+
+        self.job_file.write_text(json.dumps(a_refactorer_job(**parts)))
+
     def diff(self, text):
         """The story's diff, as the launcher hands it over."""
         self.diff_text = text
@@ -595,6 +612,24 @@ class SpecialistWorld:
 
     def reviewer_ran(self):
         return bool(self.claude.prompts)
+
+    def refactorer_suggests(self, refactoring, path, quote, what="Tidy it.", reason="It matters."):
+        self.claude.structured = self.claude.structured or {"refactorings": []}
+        self.claude.structured["refactorings"].append(
+            {"refactoring": refactoring, "what": what, "reason": reason, "path": path, "quote": quote})
+
+    def suggestions(self):
+        """The name of each refactoring in the answer."""
+        return [each["refactoring"] for each in self.answer()["refactorings"]]
+
+    def developer_picks(self, refactoring, path, line, what="Tidy it.", reason="It matters."):
+        """The developer's pick, handed over as the refactorer suggested it."""
+        import json
+
+        self.note(json.dumps({"refactoring": refactoring, "what": what, "reason": reason, "path": path, "line": line}))
+
+    def refactorer_finishes(self, done, said):
+        self.claude.structured = {"done": done, "said": said}
 
     def note(self, words):
         """A note handed over beside the job."""
@@ -675,6 +710,11 @@ class SpecialistWorld:
         would leave the choice to Claude Code."""
         return self.claude.options.setting_sources
 
+    refactorer_ran = reviewer_ran
+    refactorer_will_try = tester_will_try
+    refactorer_was = tester_was
+    refactorer_was_given = tester_was_given
+    refactorer_was_told = tester_was_told
     reviewer_will_try = tester_will_try
     reviewer_was = tester_was
     reviewer_was_given = tester_was_given
@@ -718,6 +758,11 @@ class JobWorld:
         import json
 
         self.job_file.write_text(json.dumps(a_reviewer_job(**parts)))
+
+    def refactorer_job(self, **parts):
+        import json
+
+        self.job_file.write_text(json.dumps(a_refactorer_job(**parts)))
 
     def _run(self, argv, changed=None):
         from mainline_cli.specialist import main

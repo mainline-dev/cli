@@ -8,6 +8,8 @@ behind: what is kept says where the source is, so no code leaves with it."""
 
 import os
 
+from mainline_cli import quotes
+
 MOST = 5
 
 INSTRUCTIONS = f"""You are the reviewer. A story was built by somebody else, and a person is about to be walked \
@@ -73,35 +75,9 @@ def _source(one, given, folder):
     """Where the heads-up's quote is, or None when it isn't there."""
     where, quote = one["where"], one["quote"]
     if one["source"] == "code":
-        line = _line_of(quote, _text_of(where, folder))
+        line = quotes.line_in_file(quote, where, folder)
         return line and {"kind": "code", "path": os.path.normpath(where), "line": line}
     if one["source"] == "scenario":
         named = [scenario for scenario in given.scenarios if scenario["name"] == where]
-        return {"kind": "scenario", "name": where} if any(_line_of(quote, each["text"]) for each in named) else None
-    return next(({"kind": "play", "name": play} for play in given.plays if _line_of(quote, play)), None)
-
-
-def _text_of(path, folder):
-    """The file's text, or nothing for one outside the folder or unreadable."""
-    root = os.path.realpath(folder)
-    full = os.path.realpath(os.path.join(root, path))
-    if os.path.isabs(path) or not full.startswith(root + os.sep):
-        return ""
-    try:
-        with open(full, encoding="utf-8") as file:
-            return file.read()
-    except (OSError, UnicodeDecodeError):
-        return ""
-
-
-def _line_of(quote, text):
-    """The number of the first line of the quote in the text, or None. How
-    far each line is indented doesn't matter."""
-    wanted = [line.strip() for line in quote.strip().splitlines()]
-    lines = [line.strip() for line in text.splitlines()]
-    if not wanted:
-        return None
-    for start in range(len(lines) - len(wanted) + 1):
-        if all(want in line for want, line in zip(wanted, lines[start:])):
-            return start + 1
-    return None
+        return {"kind": "scenario", "name": where} if any(quotes.line_of(quote, each["text"]) for each in named) else None
+    return next(({"kind": "play", "name": play} for play in given.plays if quotes.line_of(quote, play)), None)
