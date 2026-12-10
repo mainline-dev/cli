@@ -1,6 +1,7 @@
 """The mainline-specialist command, the entry point of the specialist's image.
 
   mainline-specialist CAPABILITY JOB   run one specialist on one job
+      --note NOTE                      with a note beside it, for the builder only
   mainline-specialist mounts JOB ...   say what the launcher mounts for a job
   mainline-specialist check JOB        check what a run changed against its job
 
@@ -22,12 +23,15 @@ from mainline_cli.guards import Layout
 from mainline_cli.scenarios import Scenario
 
 CAPABILITIES = ("tester", "builder")
+# Whoever writes a note has seen the code, so one to the tester would leak it.
+TAKES_A_NOTE = ("builder",)
 
 
 def parser():
     parse = argparse.ArgumentParser(prog="mainline-specialist", description="Runs one specialist on one job.")
     parse.add_argument("capability", choices=CAPABILITIES)
     parse.add_argument("job", help="the job file, as Mainline made it")
+    parse.add_argument("--note", help="a file with a note for the builder, such as the failing test's output")
     return parse
 
 
@@ -50,11 +54,24 @@ def main(argv=None, env=None, cwd=None, say=print, claude=None, changed=None):
     if given.capability != args.capability:
         say(f"This job is for the {given.capability}, and the {args.capability} was asked to do it.")
         return 2
-    say(json.dumps(run(given, os.getcwd() if cwd is None else cwd, say, claude)))
+    if args.note and args.capability not in TAKES_A_NOTE:
+        say(f"The {args.capability} takes no note: it works from its job alone.")
+        return 2
+    try:
+        note = _read(args.note) if args.note else None
+    except (OSError, UnicodeDecodeError) as error:
+        say(f"The note can't be read: {error}")
+        return 2
+    say(json.dumps(run(given, os.getcwd() if cwd is None else cwd, say, claude, note)))
     return 0
 
 
-def run(given, folder, say, claude=None):
+def _read(path):
+    with open(path, encoding="utf-8") as file:
+        return file.read()
+
+
+def run(given, folder, say, claude=None, note=None):
     """One specialist run on one job, and its answer."""
     from mainline_cli.agents import BLIND_TESTER, SPECIALIST_BUILDER, ClaudeAgent
 
@@ -67,7 +84,7 @@ def run(given, folder, say, claude=None):
     started = time.monotonic()
     ran = agent.work_on(given.story, Scenario(given.scenario["name"], given.scenario["text"]), None,
                         brief={"tester_may_edit": list(given.may_edit), "existing_tests_stay": True,
-                               "plays": list(given.plays)})
+                               "plays": list(given.plays), "note": note})
     return {"capability": given.capability, "story": given.story.get("short_id"),
             "scenario": given.scenario["name"], "outcome": agent.outcome, "said": agent.said,
             "model": ran["model"], "cost_usd": ran["cost_usd"],
