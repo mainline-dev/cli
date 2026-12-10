@@ -555,6 +555,7 @@ class SpecialistWorld:
         self.output = []
         self.code = None
         self.note_file = None
+        self.lint_file = None
         self.diff_text = ""
         self.at = None
         self.job()
@@ -637,6 +638,11 @@ class SpecialistWorld:
         self.note_file = self.root / "note.txt"
         self.note_file.write_text(words)
 
+    def linter_said(self, words):
+        """What the linter said about the specialist's last run."""
+        self.lint_file = self.root / "lint.txt"
+        self.lint_file.write_text(words)
+
     def note_is_missing(self):
         self.note_file = self.root / "no_such_note.txt"
 
@@ -678,7 +684,8 @@ class SpecialistWorld:
         env = {"ANTHROPIC_API_KEY": "sk-ant-test"} if env is None else env
         note = [] if self.note_file is None else ["--note", str(self.note_file)]
         at = [] if self.at is None else ["--at", self.at]
-        self.code = main([capability, str(self.job_file), *note, *at], env=env, cwd=str(self.work),
+        lint = [] if self.lint_file is None else ["--lint", str(self.lint_file)]
+        self.code = main([capability, str(self.job_file), *note, *lint, *at], env=env, cwd=str(self.work),
                          say=self.output.append, claude=self.claude, diff=self.diff_text)
 
     def tester_worked_on(self):

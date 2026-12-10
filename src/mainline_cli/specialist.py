@@ -3,6 +3,7 @@
   mainline-specialist CAPABILITY JOB   run one specialist on one job
       --note NOTE                      with a file beside it: a note for the builder, or
                                        the refactoring a developer picked
+      --lint SAID                      with what the linter said about the tester's last run
                                        a reviewer, and a refactorer that suggests, read the
                                        story's diff from standard input
   mainline-specialist mounts JOB ...   say what the launcher mounts for a job
@@ -26,6 +27,10 @@ from mainline_cli import job, refactor, review
 from mainline_cli.guards import Layout
 from mainline_cli.scenarios import Scenario
 
+LINTED = """You have already written this scenario's test, on an earlier run. The linter refuses it. Find it, put right \
+what the linter says, and change nothing else:
+
+"""
 CAPABILITIES = ("tester", "builder", "reviewer", "refactorer")
 
 
@@ -34,6 +39,7 @@ def parser():
     parse.add_argument("capability", choices=CAPABILITIES)
     parse.add_argument("job", help="the job file, as Mainline made it")
     parse.add_argument("--note", help="a note for the builder, such as the failing test's output, or the pick to do")
+    parse.add_argument("--lint", help="what the linter said about the test the tester just wrote")
     parse.add_argument("--at", help="the commit the checkout is at, which the answer repeats")
     return parse
 
@@ -69,8 +75,13 @@ def main(argv=None, env=None, cwd=None, say=print, claude=None, changed=None, di
     if args.note and not takes_a_note(given):
         say(f"The {args.capability} takes no note: it works from its job alone.")
         return 2
+    if args.lint and given.capability != "tester":
+        say(f"Only the tester is given what the linter said on its own. The {args.capability} is not.")
+        return 2
     try:
         note = _read(args.note) if args.note else None
+        if args.lint:
+            note = LINTED + _read(args.lint)
     except (OSError, UnicodeDecodeError) as error:
         say(f"The note can't be read: {error}")
         return 2
