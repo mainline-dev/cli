@@ -4,8 +4,8 @@ the specialist's container may see.
 
   mainline-specialist mounts JOB --checkout PATH --seen-at PATH
       print the `docker run` arguments, one to a line, that mount the job's
-      paths from the checkout at /work and mask the folders held back, and
-      on the last line the image to run
+      paths from the checkout at /work and mask the folders held back,
+      then the image to run, then the capability
   mainline-specialist check JOB
       read the paths a run changed, one to a line, and fail if any is
       outside the paths the job lets it edit"""
@@ -83,13 +83,13 @@ def mounts(argv, say):
     parse.add_argument("--seen-at", required=True, help="where this program can see that repository")
     args = parse.parse_args(argv)
     try:
-        arguments = Job.read(args.job).mounts(args.checkout.rstrip("/"), args.seen_at)
+        job = Job.read(args.job)
+        arguments = job.mounts(args.checkout.rstrip("/"), args.seen_at)
     except NotAJob as refusal:
         say(str(refusal))
         return 2
-    for argument in arguments:
+    for argument in [*arguments, job.image, job.capability]:
         say(argument)
-    say(Job.read(args.job).image)
     return 0
 
 

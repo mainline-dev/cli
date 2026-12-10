@@ -633,6 +633,10 @@ class JobWorld:
 
     def image(self):
         """The image the launcher is told to run, after the mounts."""
+        return self.output[-2] if len(self.output) > 1 else None
+
+    def capability(self):
+        """The capability the launcher is told to run, on the last line."""
         return self.output[-1] if self.output else None
 
     def said(self, words):
