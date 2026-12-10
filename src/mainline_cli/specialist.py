@@ -1,42 +1,37 @@
-"""The mainline-specialist command.
+"""The mainline-specialist command, the entry point of the specialist's image.
 
-  mainline-specialist CAPABILITY STORY_ID SCENARIO   run one specialist on one scenario of a story
+  mainline-specialist CAPABILITY JOB   run one specialist on one job
+  mainline-specialist mounts JOB ...   say what the launcher mounts for a job
+  mainline-specialist check JOB        check what a run changed against its job
 
-A specialist starts fresh each time, takes its story from Mainline by its
-ID, and works on the one scenario it is given by name. The tester works in a
-folder of its own, outside the repository and without git, which holds the
-story's scenarios and the paths the repository lets a tester read. The
-application's code isn't there to read."""
+A specialist starts fresh each time and is given one job, which Mainline
+made and the main agent carried unchanged. It works in the folder it is
+started in, which holds only what the job lets it read: the launcher
+mounts nothing else into its container. It has no shell and never talks to
+Mainline. Its last line of output is its answer, as JSON."""
 
 import argparse
-import dataclasses
+import importlib.metadata
+import json
 import os
 import sys
+import time
 
 from mainline_cli import job
-from mainline_cli.cli import DEFAULT_MODEL, DEFAULT_SERVER
-from mainline_cli.repo import GitRepo
-from mainline_cli.scenarios import scenarios_in
+from mainline_cli.guards import Layout
+from mainline_cli.scenarios import Scenario
 
 CAPABILITIES = ["tester"]
 
 
 def parser():
-    parse = argparse.ArgumentParser(prog="mainline-specialist",
-                                    description="Runs one specialist on one scenario of a story.")
-    parse.add_argument("--server", default=DEFAULT_SERVER, help=f"Mainline's MCP address (default {DEFAULT_SERVER})")
-    parse.add_argument("--model", default=DEFAULT_MODEL, help=f"Claude model (default {DEFAULT_MODEL})")
+    parse = argparse.ArgumentParser(prog="mainline-specialist", description="Runs one specialist on one job.")
     parse.add_argument("capability", choices=CAPABILITIES)
-    parse.add_argument("story_id")
-    parse.add_argument("scenario", help="the scenario's name, as Mainline has it")
+    parse.add_argument("job", help="the job file, as Mainline made it")
     return parse
 
 
-def main(argv=None, env=None, cwd=None, say=print, sign_in=None, claude=None, changed=None):
-    from mainline_cli.agents import BLIND_TESTER, ClaudeAgent
-    from mainline_cli.mainline import Mainline
-    from mainline_cli.sign_in import SignIn
-
+def main(argv=None, env=None, cwd=None, say=print, claude=None, changed=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["mounts"]:
         return job.mounts(argv[1:], say)
@@ -47,28 +42,35 @@ def main(argv=None, env=None, cwd=None, say=print, sign_in=None, claude=None, ch
     if not env.get("ANTHROPIC_API_KEY"):
         say("Set ANTHROPIC_API_KEY in the environment first. The specialist reads it from there and nowhere else.")
         return 2
-    repo = GitRepo(os.getcwd() if cwd is None else cwd)
-    signed_in = (sign_in or SignIn)(args.server, say)
     try:
-        mainline = Mainline(connect=signed_in.connect, say=say)
-        story = mainline.story(args.story_id)
-        feature = mainline.feature_file(args.story_id)
-        scenario = next((found for found in scenarios_in(feature) if found.name == args.scenario), None)
-        if scenario is None:
-            names = ", ".join(f"'{found.name}'" for found in scenarios_in(feature))
-            say(f"'{args.scenario}' is not a scenario of '{story['title']}'. Its scenarios are: {names}.")
-            return 2
-        repo.place_feature(story, feature)
-        folder = repo.tester_copy()
-        layout = dataclasses.replace(repo.layout, root=str(folder.root), tests=tuple(repo.tester_may_read()),
-                                     all_readable=True)
-        tester = ClaudeAgent("tester", layout, model=args.model, commands={}, record=mainline.record,
-                             say=say, client=claude, prompt=BLIND_TESTER, own_tools=True)
-        ran = tester.work_on(story, scenario, feature, brief={**repo.tester_brief(), "existing_tests_stay": True})
-    finally:
-        signed_in.close()
-    say(f"The tester worked on '{scenario.name}' with {ran['model']} for ${ran['cost_usd']:.2f}, in {folder.root}.")
+        given = job.Job.read(args.job)
+    except job.NotAJob as refusal:
+        say(str(refusal))
+        return 2
+    if given.capability != args.capability:
+        say(f"This job is for the {given.capability}, and the {args.capability} was asked to do it.")
+        return 2
+    say(json.dumps(run(given, os.getcwd() if cwd is None else cwd, say, claude)))
     return 0
+
+
+def run(given, folder, say, claude=None):
+    """One specialist run on one job, and its answer."""
+    from mainline_cli.agents import BLIND_TESTER, ClaudeAgent
+
+    layout = Layout(root=folder, tests=tuple(given.may_edit), all_readable=True)
+    tester = ClaudeAgent(given.capability, layout, model=given.model, commands={}, record=lambda *refused: None,
+                         say=say, client=claude, prompt=BLIND_TESTER, own_tools=True)
+    started = time.monotonic()
+    ran = tester.work_on(given.story, Scenario(given.scenario["name"], given.scenario["text"]), None,
+                         brief={"tester_may_edit": list(given.may_edit), "existing_tests_stay": True,
+                                "plays": list(given.plays)})
+    return {"capability": given.capability, "story": given.story.get("short_id"),
+            "scenario": given.scenario["name"], "outcome": tester.outcome, "said": tester.said,
+            "model": ran["model"], "cost_usd": ran["cost_usd"],
+            "seconds": round(time.monotonic() - started),
+            "specialist": importlib.metadata.version("mainline-cli"),
+            "sdk": importlib.metadata.version("claude-agent-sdk")}
 
 
 if __name__ == "__main__":

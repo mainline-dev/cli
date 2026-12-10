@@ -486,59 +486,53 @@ class WatchingClaude(ScriptedClaude):
         return "".join(getattr(block, "text", "") for block in answer.content).splitlines()
 
 
-class FakeSignIn:
-    """A sign-in that is already done, to a fake Mainline."""
-
-    def __init__(self, server):
-        self.server = server
-
-    def connect(self):
-        return self.server
-
-    def close(self):
-        pass
+def a_job(scenario="Pay by card", without=(), **more):
+    """A whole job, as Mainline would make it."""
+    job = {"capability": "tester",
+           "image": "mainline/specialist:0.1.0",
+           "story": {"id": STORY_ID, "short_id": "04BE01C9", "title": "Checkout"},
+           "scenario": {"name": scenario,
+                        "text": f"Scenario: {scenario}\n  Given a shopper with a basket\n"
+                                f"  When they {scenario.lower()}\n  Then the order is paid"},
+           "expected": "One new test that fails because the behaviour is missing.",
+           "model": "claude-opus-5-5", "plays": [],
+           "may_read": ["checks"], "may_not_read": [], "may_edit": ["checks"],
+           "signature": None, **more}
+    for field in without:
+        del job[field]
+    return job
 
 
 class SpecialistWorld:
-    """One run of mainline-specialist in a made-up repository, against a
-    fake Mainline and a scripted Claude."""
-
-    CONFIG = ('trunk = "master"\n\n[tests]\nrun_one = "true"\nrun_all = "true"\ntester_may_read = {paths}\n'
-              'tester_may_not_read = {held_back}\n')
+    """One run of the specialist on a job, in a made-up working folder,
+    against a scripted Claude."""
 
     def __init__(self, root):
         import pathlib
 
         self.root = pathlib.Path(root).resolve()
-        self.fake = FakeMainlineServer()
+        self.work = self.root / "work"
+        self.work.mkdir()
+        self.job_file = self.root / "job.json"
         self.claude = WatchingClaude()
         self.output = []
         self.code = None
+        self.job()
 
-    def repo_with(self, files, tester_may_read, tester_may_not_read=()):
-        import json
-        import subprocess
+    def folder_with(self, files):
+        for path, text in files.items():
+            (self.work / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.work / path).write_text(text)
 
-        def git(*args):
-            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
-
-        git("init", "-q", "-b", "master")
-        git("config", "user.email", "specialist@example.com")
-        git("config", "user.name", "Specialist")
-        (self.root / ".mainline.toml").write_text(self.CONFIG.format(
-            paths=json.dumps(tester_may_read), held_back=json.dumps(list(tester_may_not_read))))
+    def beside_the_folder(self, files):
         for path, text in files.items():
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             (self.root / path).write_text(text)
-        git("add", "-A")
-        git("commit", "-q", "-m", "start")
 
-    def left_uncommitted(self, files):
-        for path, text in files.items():
-            (self.root / path).write_text(text)
+    def job(self, **parts):
+        import json
 
-    def tester_read(self, path):
-        return self.claude.files.get(path)
+        self.job_file.write_text(json.dumps(a_job(**parts)))
 
     def tester_will_try(self, tool_name, tool_input):
         self.claude.script.append((tool_name, tool_input))
@@ -550,41 +544,37 @@ class SpecialistWorld:
     def claude_serves(self, model, cost_usd):
         self.claude.model, self.claude.cost_usd = model, cost_usd
 
-    def story_has(self, scenario_names):
-        self.fake.scenarios = list(scenario_names)
-
-    def run(self, capability, scenario="Pay by card", env=None):
+    def run(self, capability, env=None):
         from mainline_cli.specialist import main
 
         env = {"ANTHROPIC_API_KEY": "sk-ant-test"} if env is None else env
-        self.code = main([capability, STORY_ID, scenario], env=env, cwd=str(self.root),
-                         say=self.output.append, sign_in=lambda server, say: FakeSignIn(self.fake.server),
-                         claude=self.claude)
+        self.code = main([capability, str(self.job_file)], env=env, cwd=str(self.work),
+                         say=self.output.append, claude=self.claude)
 
     def tester_worked_on(self):
         """The scenario each tester run was told to work on."""
         told = "Work on this scenario only:\n\nScenario: "
         return [prompt.split(told, 1)[1].splitlines()[0] for prompt in self.claude.prompts if told in prompt]
 
+    def tester_was_told(self, words):
+        return any(words in prompt for prompt in self.claude.prompts)
+
     def said(self, words):
         return any(words in line for line in self.output)
 
-    def tester_had_scenario(self, name):
-        return any(f"Scenario: {name}" in text for text in self.claude.files.values())
+    def answer(self):
+        """The run's answer, for whoever started it."""
+        import json
 
-    def tester_had(self):
-        """Every file in the tester's folder, Mainline's feature file aside."""
-        return sorted(path for path in self.claude.files if not path.endswith(".feature"))
+        return json.loads(self.output[-1])
 
     def tester_could_list(self):
-        """What the tester's own list tool showed it, Mainline's feature
-        file aside. None when it had no such tool."""
-        listed = self.claude.listed
-        return listed and sorted(path for path in listed if not path.endswith(".feature"))
+        """What the tester's own list tool showed it. None when it had no
+        such tool."""
+        return self.claude.listed
 
-    def tester_worked_outside_the_repo(self):
-        folder = self.claude.folder
-        return folder is not None and folder != self.root and self.root not in folder.parents
+    def tester_worked_in_the_folder(self):
+        return self.claude.folder == self.work
 
 
 class JobWorld:
@@ -605,19 +595,10 @@ class JobWorld:
             (self.checkout / path).parent.mkdir(parents=True, exist_ok=True)
             (self.checkout / path).write_text("x")
 
-    def job(self, may_read=("checks",), may_not_read=(), may_edit=("checks",), without=(), **more):
+    def job(self, **parts):
         import json
 
-        job = {"capability": "tester",
-               "story": {"id": STORY_ID, "short_id": "04BE01C9", "title": "Checkout"},
-               "scenario": {"name": "Pay by card", "text": "Given a shopper with a basket"},
-               "expected": "One new test that fails because the behaviour is missing.",
-               "model": "claude-opus-5-5", "plays": [],
-               "may_read": list(may_read), "may_not_read": list(may_not_read), "may_edit": list(may_edit),
-               "signature": None, **more}
-        for field in without:
-            del job[field]
-        self.job_file.write_text(json.dumps(job))
+        self.job_file.write_text(json.dumps(a_job(**parts)))
 
     def _run(self, argv, changed=None):
         from mainline_cli.specialist import main
@@ -649,6 +630,10 @@ class JobWorld:
 
     def check_changes(self, paths):
         self._run(["check", str(self.job_file)], changed="".join(f"{path}\n" for path in paths))
+
+    def image(self):
+        """The image the launcher is told to run, after the mounts."""
+        return self.output[-1] if self.output else None
 
     def said(self, words):
         return any(words in line for line in self.output)

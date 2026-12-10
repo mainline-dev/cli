@@ -4,7 +4,8 @@ the specialist's container may see.
 
   mainline-specialist mounts JOB --checkout PATH --seen-at PATH
       print the `docker run` arguments, one to a line, that mount the job's
-      paths from the checkout at /work and mask the folders held back
+      paths from the checkout at /work and mask the folders held back, and
+      on the last line the image to run
   mainline-specialist check JOB
       read the paths a run changed, one to a line, and fail if any is
       outside the paths the job lets it edit"""
@@ -14,7 +15,7 @@ import dataclasses
 import json
 import os
 
-FIELDS = ("capability", "story", "scenario", "expected", "model", "plays", "may_read", "may_not_read", "may_edit")
+FIELDS = ("capability", "image", "story", "scenario", "expected", "model", "plays", "may_read", "may_not_read", "may_edit")
 WORK = "/work"
 
 
@@ -25,6 +26,7 @@ class NotAJob(Exception):
 @dataclasses.dataclass(frozen=True)
 class Job:
     capability: str
+    image: str  # the specialist's image and its exact version, so every machine runs the same one
     story: dict
     scenario: dict
     expected: str
@@ -87,6 +89,7 @@ def mounts(argv, say):
         return 2
     for argument in arguments:
         say(argument)
+    say(Job.read(args.job).image)
     return 0
 
 
