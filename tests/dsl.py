@@ -738,6 +738,15 @@ class JobWorld:
         self.job_file = self.root / "job.json"
         self.output = []
         self.code = None
+        self.not_in_git = []
+
+    def git_does_not_track(self, paths):
+        """What git says it doesn't track: a folder it tracks nothing in
+        ends in a slash."""
+        self.not_in_git = paths
+
+    def link(self, path, to):
+        (self.checkout / path).symlink_to(to)
 
     def checkout_with(self, paths):
         for path in paths:
@@ -764,36 +773,54 @@ class JobWorld:
 
         self.job_file.write_text(json.dumps(a_refactorer_job(**parts)))
 
-    def _run(self, argv, changed=None):
+    def _run(self, argv, **given):
         from mainline_cli.specialist import main
 
         self.output = []
-        self.code = main(argv, say=self.output.append, changed=changed)
+        self.code = main(argv, say=self.output.append, **given)
 
     def ask_for_mounts(self):
         """The checkout is at one path on the developer's machine and seen
         at another by whoever works the mounts out."""
+        self._run(["mounts", str(self.job_file), "--checkout", "/home/dev/shop", "--seen-at", str(self.checkout),
+                   "--hide-untracked"], untracked="".join(f"{path}\0" for path in self.not_in_git))
+
+    def ask_for_mounts_as_an_older_launcher(self):
         self._run(["mounts", str(self.job_file), "--checkout", "/home/dev/shop", "--seen-at", str(self.checkout)])
 
     def ask_for_commits(self):
         self._run(["commits", str(self.job_file)])
 
+    def _mounts(self):
+        """Each mount, as Docker reads it: a line of comma-separated values."""
+        import csv
+
+        for flag, value in zip(self.output, self.output[1:]):
+            if flag == "--mount":
+                yield dict(part.partition("=")[::2] for part in next(csv.reader([value])))
+
     def mounted(self):
         """Each path of the checkout the container is given, and whether it
         may write there."""
         given = {}
-        for flag, value in zip(self.output, self.output[1:]):
-            if flag == "--mount":
-                parts = dict(part.split("=", 1) for part in value.split(",") if "=" in part)
-                path = parts["source"].removeprefix("/home/dev/shop/")
-                assert parts["target"] == f"/work/{path}"
-                given[path] = "read" if value.endswith(",readonly") else "write"
+        for mount in self._mounts():
+            if mount.get("source", "").startswith("/home/dev/shop/"):
+                path = mount["source"].removeprefix("/home/dev/shop/")
+                assert mount["target"] == f"/work/{path}"
+                given[path] = "read" if "readonly" in mount else "write"
         return given
 
+    def _covered(self, **by):
+        return sorted(mount["target"].removeprefix("/work/") for mount in self._mounts()
+                      if "readonly" in mount and by.items() <= mount.items())
+
     def masked(self):
-        """The folders covered by an empty mount."""
-        return sorted(value.split(":")[0].removeprefix("/work/")
-                      for flag, value in zip(self.output, self.output[1:]) if flag == "--tmpfs")
+        """The folders covered by an empty one."""
+        return self._covered(type="tmpfs")
+
+    def blanked(self):
+        """The files covered by an empty one."""
+        return self._covered(type="bind", source="/dev/null")
 
     def check_changes(self, paths):
         self._run(["check", str(self.job_file)], changed="".join(f"{path}\n" for path in paths))

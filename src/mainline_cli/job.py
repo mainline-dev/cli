@@ -2,10 +2,11 @@
 main agent carries it unchanged, and the launcher reads it to decide what
 the specialist's container may see.
 
-  mainline-specialist mounts JOB --checkout PATH --seen-at PATH
-      print the `docker run` arguments, one to a line, that mount the job's
-      paths from the checkout at /work and mask the folders held back,
-      then the image to run, then the capability
+  mainline-specialist mounts JOB --checkout PATH --seen-at PATH --hide-untracked
+      read what git doesn't track in the checkout, and print the `docker run`
+      arguments, one to a line, that mount the job's paths at /work and cover
+      the folders held back and everything git doesn't track with something
+      empty, then the image to run, then the capability
   mainline-specialist commits JOB
       print the commits of the story the job covers, one to a line, or
       nothing when the job is to do one refactoring
@@ -14,7 +15,9 @@ the specialist's container may see.
       outside the paths the job lets it edit"""
 
 import argparse
+import csv
 import dataclasses
+import io
 import json
 import os
 import re
@@ -69,27 +72,40 @@ class Job:
     def is_editable(self, path):
         """Whether the path is in the code the job is about, though a step
         that only suggests may not change it."""
-        return any(_inside(path, editable) for editable in self.may_edit)
+        return _inside_any(path, self.may_edit)
 
-    def mounts(self, checkout, seen_at):
+    def mounts(self, checkout, seen_at, untracked):
         """The `docker run` arguments for this job. `checkout` is the
         repository's path on the developer's machine, `seen_at` is where
         this program can see it. A path the checkout lacks is passed over:
-        Docker would create it there otherwise."""
+        Docker would create it there otherwise. `untracked` is what git
+        doesn't track there, a folder ending in a slash: it may hold secrets,
+        and what a specialist reads goes to the model."""
         if not any(os.path.exists(os.path.join(seen_at, path)) for path in self.may_read):
             raise NotAJob(f"None of the job's paths ({', '.join(self.may_read)}) is in the checkout at {checkout}, "
                           "as Docker sees it. Is the checkout in a folder Docker may mount?")
         arguments = []
         for path in self.may_read:
             if os.path.exists(os.path.join(seen_at, path)):
-                readonly = "" if self.may_change(path) else ",readonly"
-                arguments += ["--mount", f"type=bind,source={checkout}/{path},target={WORK}/{path}{readonly}"]
+                if _inside_any(path, untracked):
+                    raise NotAJob(f"Git tracks nothing in {path}, so the {self.capability} would see nothing there. "
+                                  "Add it to git first.")
+                readonly = () if self.may_change(path) else ("readonly",)
+                arguments += _mount("type=bind", f"source={checkout}/{path}", f"target={WORK}/{path}", *readonly)
         for path in self.may_not_read:
             there = os.path.join(seen_at, path)
             if os.path.isfile(there):
                 raise NotAJob(f"{path} is a file. Only a folder can be held back: move it into one of its own.")
-            if os.path.isdir(there) and any(_inside(path, readable) for readable in self.may_read):
-                arguments += ["--tmpfs", f"{WORK}/{path}:ro"]
+            if os.path.isdir(there) and _inside_any(path, self.may_read) and not _inside_any(path, untracked):
+                arguments += _cover(path, a_folder=True)
+        for path in untracked:
+            there = os.path.join(seen_at, path)
+            # A link holds nothing itself, and what it points to is covered
+            # where that is.
+            if os.path.islink(there) or not os.path.exists(there):
+                continue
+            if _depth(path, self.may_read) > _depth(path, self.may_not_read):
+                arguments += _cover(path, a_folder=os.path.isdir(there))
         return arguments
 
 
@@ -110,15 +126,54 @@ def _inside(path, folder):
     return folder == "." or path == folder or path.startswith(folder + os.sep)
 
 
-def mounts(argv, say):
+def _inside_any(path, folders):
+    return any(_inside(path, folder) for folder in folders)
+
+
+def _depth(path, folders):
+    """How deep the nearest of the folders around the path is, or -1 with
+    none. Docker puts the deeper mount on top."""
+    around = [os.path.normpath(folder) for folder in folders if _inside(path, folder)]
+    return max((0 if folder == "." else len(folder.split(os.sep)) for folder in around), default=-1)
+
+
+def _mount(*parts):
+    """One mount for `docker run`, which reads it as comma-separated values."""
+    line = io.StringIO()
+    csv.writer(line, lineterminator="").writerow(parts)
+    return ["--mount", line.getvalue()]
+
+
+def _cover(path, a_folder):
+    """Something empty in the path's place, which can't be written."""
+    target = f"target={WORK}/{os.path.normpath(path)}"
+    if a_folder:
+        return _mount("type=tmpfs", target, "readonly")
+    return _mount("type=bind", "source=/dev/null", target, "readonly")
+
+
+def _paths(listed):
+    paths = [path for path in listed.split("\0") if path]
+    for path in paths:
+        if path.splitlines() != [path]:
+            raise NotAJob(f"The name {path!r} runs over a line, so it can't be hidden. Rename it first.")
+    return paths
+
+
+def mounts(argv, untracked, say):
     parse = argparse.ArgumentParser(prog="mainline-specialist mounts")
     parse.add_argument("job")
     parse.add_argument("--checkout", required=True, help="the repository's path on the developer's machine")
     parse.add_argument("--seen-at", required=True, help="where this program can see that repository")
+    parse.add_argument("--hide-untracked", action="store_true",
+                       help="hide the paths on standard input, each ending in a NUL, as `git ls-files -z` lists them")
     args = parse.parse_args(argv)
+    if not args.hide_untracked:
+        say("This launcher doesn't say which files git tracks, so the others can't be hidden. Update the launcher.")
+        return 2
     try:
         job = Job.read(args.job)
-        arguments = job.mounts(args.checkout.rstrip("/"), args.seen_at)
+        arguments = job.mounts(args.checkout.rstrip("/"), args.seen_at, _paths(untracked()))
     except NotAJob as refusal:
         say(str(refusal))
         return 2
