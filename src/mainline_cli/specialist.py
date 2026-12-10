@@ -63,7 +63,7 @@ def main(argv=None, env=None, cwd=None, say=print, sign_in=None, claude=None, ch
         layout = dataclasses.replace(repo.layout, root=str(folder.root), tests=tuple(repo.tester_may_read()),
                                      all_readable=True)
         tester = ClaudeAgent("tester", layout, model=args.model, commands={}, record=mainline.record,
-                             say=say, client=claude, prompt=BLIND_TESTER)
+                             say=say, client=claude, prompt=BLIND_TESTER, own_tools=True)
         ran = tester.work_on(story, scenario, feature, brief={**repo.tester_brief(), "existing_tests_stay": True})
     finally:
         signed_in.close()

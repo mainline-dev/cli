@@ -18,6 +18,7 @@ from claude_agent_sdk import (
     TextBlock,
 )
 
+from mainline_cli import files
 from mainline_cli.guards import ToolGuard
 
 TESTER = """You are the tester. Write the step definitions and any test code this one scenario needs, from the \
@@ -64,9 +65,10 @@ suite with `{suite}`, and keep going until both pass. Do not commit: the runner 
 
 
 class ClaudeAgent:
-    def __init__(self, role, layout, model, commands, record, say, client=None, prompt=None):
+    def __init__(self, role, layout, model, commands, record, say, client=None, prompt=None, own_tools=False):
         self.role = role
         self.prompt = prompt
+        self.own_tools = own_tools
         self.layout = layout
         self.model = model
         self.commands = commands
@@ -91,6 +93,7 @@ class ClaudeAgent:
             can_use_tool=self.guard.can_use_tool,
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[self._hook])]},
             setting_sources=["project"],
+            mcp_servers={"files": files.server(self.layout.root)} if self.own_tools else {},
             output_format=CHANGED_TESTS if self.role == "tester" else None,
         )
 

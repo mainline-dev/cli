@@ -120,3 +120,16 @@ def test_the_tester_reads_its_folder_by_full_path(tmp_path):
     world.run("tester")
 
     assert world.tester_was() == ["allowed"]
+
+
+def test_the_tester_can_list_its_folder_without_a_shell(tmp_path):
+    world = SpecialistWorld(tmp_path)
+    world.repo_with({"checks/pay_check.txt": "pays by card", "engine/pay.txt": "takes the money"},
+                    tester_may_read=["checks"])
+    world.tester_will_try("mcp__files__list_files", {})
+    world.tester_will_try("mcp__files__search_files", {"pattern": "card"})
+
+    world.run("tester")
+
+    assert world.tester_could_list() == ["checks/pay_check.txt"]
+    assert world.tester_was() == ["allowed", "allowed"]
