@@ -508,6 +508,14 @@ def a_job(scenario="Pay by card", without=(), **more):
     return job
 
 
+def a_builder_job(**parts):
+    """A whole job for the builder: it reads the checkout without its git
+    history, and changes the code and the wiring behind the checks."""
+    return a_job(**{"capability": "builder", "expected": "Every check passes, and no check changed.",
+                    "may_read": [".", "engine", "checks/wiring"], "may_not_read": [".git"],
+                    "may_edit": ["engine", "checks/wiring"], **parts})
+
+
 class SpecialistWorld:
     """One run of the specialist on a job, in a made-up working folder,
     against a scripted Claude."""
@@ -538,6 +546,11 @@ class SpecialistWorld:
         import json
 
         self.job_file.write_text(json.dumps(a_job(**parts)))
+
+    def builder_job(self, **parts):
+        import json
+
+        self.job_file.write_text(json.dumps(a_builder_job(**parts)))
 
     def tester_will_try(self, tool_name, tool_input):
         self.claude.script.append((tool_name, tool_input))
@@ -599,6 +612,21 @@ class SpecialistWorld:
     def tester_worked_in_the_folder(self):
         return self.claude.folder == self.work
 
+    def instructions(self):
+        """What the specialist is told about its role, before its job."""
+        return self.claude.options.system_prompt["append"]
+
+    def settings_taken_from(self):
+        """Where Claude was let load settings, hooks and memory from. None
+        would leave the choice to Claude Code."""
+        return self.claude.options.setting_sources
+
+    builder_will_try = tester_will_try
+    builder_was = tester_was
+    builder_was_given = tester_was_given
+    builder_worked_on = tester_worked_on
+    builder_was_told = tester_was_told
+
 
 class JobWorld:
     """A job file beside a made-up checkout, and what the launcher is told
@@ -622,6 +650,11 @@ class JobWorld:
         import json
 
         self.job_file.write_text(json.dumps(a_job(**parts)))
+
+    def builder_job(self, **parts):
+        import json
+
+        self.job_file.write_text(json.dumps(a_builder_job(**parts)))
 
     def _run(self, argv, changed=None):
         from mainline_cli.specialist import main

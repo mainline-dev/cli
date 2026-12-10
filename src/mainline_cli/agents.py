@@ -48,6 +48,25 @@ If the scenario can't be tested from what is here, say why and write nothing.
 
 Do not change the feature file: it comes from Mainline. Do not write application code."""
 
+# The builder run by mainline-specialist. Its folder is the checkout, with the
+# tests read-only. It has no shell, so the suite is run for it afterwards.
+SPECIALIST_BUILDER = """You are the builder. Make this one scenario pass with the smallest change to the application.
+
+You are working in a checkout of the repository. The scenario's test is already written, and it fails because the \
+behaviour is missing. Find it and read it first, then read how the code near your change does the same kind of thing, \
+and follow that.
+
+The tests are locked: you can read them and not change them. If the test calls something that says 'not built yet', \
+build what is behind it in the files you may edit.
+
+Do not run anything. When you finish, the whole test suite is run in the repository. The scenario's test and every \
+other test must pass.
+
+Build only what this scenario needs. If it can't pass without changing a test or a file you may not edit, say which \
+and why, and change nothing.
+
+Do not commit."""
+
 CHANGED_TESTS = {"type": "json_schema", "schema": {
     "type": "object",
     "properties": {"changed_tests": {
@@ -98,7 +117,8 @@ class ClaudeAgent:
             permission_mode="default",
             can_use_tool=self.guard.can_use_tool,
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[self._hook])]},
-            setting_sources=["project"],
+            # A specialist takes nothing from the checkout: its settings can hold hooks, which run commands.
+            setting_sources=[] if self.own_tools else ["project"],
             mcp_servers={"files": files.server(self.layout.root)} if self.own_tools else {},
             tools=list(FILE_TOOLS) if self.own_tools else None,
             # The runner's tester fills in a form. A specialist ends in its own words.

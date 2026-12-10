@@ -21,7 +21,7 @@ from mainline_cli import job
 from mainline_cli.guards import Layout
 from mainline_cli.scenarios import Scenario
 
-CAPABILITIES = ["tester"]
+CAPABILITIES = ("tester", "builder")
 
 
 def parser():
@@ -56,19 +56,20 @@ def main(argv=None, env=None, cwd=None, say=print, claude=None, changed=None):
 
 def run(given, folder, say, claude=None):
     """One specialist run on one job, and its answer."""
-    from mainline_cli.agents import BLIND_TESTER, ClaudeAgent
+    from mainline_cli.agents import BLIND_TESTER, SPECIALIST_BUILDER, ClaudeAgent
 
-    layout = Layout(root=folder, tests=tuple(given.may_edit), all_readable=True)
-    tester = ClaudeAgent(given.capability, layout, model=given.model, commands={},
-                         record=lambda story, what, details: say(f"  {given.capability} was {what}: " + " ".join(
-                             str(value) for key, value in details.items() if key != "role")),
-                         say=say, client=claude, prompt=BLIND_TESTER, own_tools=True)
+    layout = Layout(root=folder, may_edit=tuple(given.may_edit))
+    agent = ClaudeAgent(given.capability, layout, model=given.model, commands={},
+                        record=lambda story, what, details: say(f"  {given.capability} was {what}: " + " ".join(
+                            str(value) for key, value in details.items() if key != "role")),
+                        say=say, client=claude, own_tools=True,
+                        prompt={"tester": BLIND_TESTER, "builder": SPECIALIST_BUILDER}[given.capability])
     started = time.monotonic()
-    ran = tester.work_on(given.story, Scenario(given.scenario["name"], given.scenario["text"]), None,
-                         brief={"tester_may_edit": list(given.may_edit), "existing_tests_stay": True,
-                                "plays": list(given.plays)})
+    ran = agent.work_on(given.story, Scenario(given.scenario["name"], given.scenario["text"]), None,
+                        brief={"tester_may_edit": list(given.may_edit), "existing_tests_stay": True,
+                               "plays": list(given.plays)})
     return {"capability": given.capability, "story": given.story.get("short_id"),
-            "scenario": given.scenario["name"], "outcome": tester.outcome, "said": tester.said,
+            "scenario": given.scenario["name"], "outcome": agent.outcome, "said": agent.said,
             "model": ran["model"], "cost_usd": ran["cost_usd"],
             "seconds": round(time.monotonic() - started),
             "specialist": importlib.metadata.version("mainline-cli"),
