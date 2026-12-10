@@ -29,6 +29,8 @@ class Layout:
     features: str = ".mainline/features"
     steps: str | tuple = "features/step_definitions"
     tests: tuple = ("features", "test", "tests", "spec")
+    # The root is a tester's own folder, which holds only what it may read.
+    all_readable: bool = False
 
     @classmethod
     def default(cls, root):
@@ -50,6 +52,9 @@ class Layout:
 
     def is_test(self, rel):
         return _within(rel, self.features) or any(_within(rel, folder) for folder in self.tests)
+
+    def is_readable(self, rel):
+        return self.all_readable or self.is_test(rel)
 
 
 def _within(rel, folder):
@@ -125,10 +130,10 @@ class ToolGuard:
         only_tests = "The tester reads only the tests and feature files, and writes only tests."
         if tool_name in READS:
             rel = layout.relative(tool_input.get(READS[tool_name], ""))
-            return None if rel is not None and layout.is_test(rel) else only_tests
+            return None if rel is not None and layout.is_readable(rel) else only_tests
         if tool_name in SEARCHES:
             rel = layout.relative(_search_base(tool_name, tool_input))
-            return None if rel is not None and layout.is_test(rel) else only_tests
+            return None if rel is not None and layout.is_readable(rel) else only_tests
         if tool_name in WRITES:
             rel = layout.relative(tool_input.get(WRITES[tool_name], ""))
             if rel is None or not layout.is_test(rel) or layout.is_feature(rel):

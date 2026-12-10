@@ -68,3 +68,34 @@ def test_no_run_starts_without_an_api_key(tmp_path):
     assert world.code == 2
     assert world.said("ANTHROPIC_API_KEY")
     assert world.tester_worked_on() == []
+
+
+def test_a_folder_inside_a_readable_one_can_be_held_back(tmp_path):
+    world = SpecialistWorld(tmp_path)
+    world.repo_with({"checks/pay_check.txt": "pays by card", "checks/wiring/till.txt": "talks to the engine"},
+                    tester_may_read=["checks"], tester_may_not_read=["checks/wiring"])
+
+    world.run("tester")
+
+    assert world.tester_had() == ["checks/pay_check.txt"]
+
+
+def test_the_tester_runs_nothing(tmp_path):
+    world = SpecialistWorld(tmp_path)
+    world.repo_with({"checks/pay_check.txt": "pays by card"}, tester_may_read=["checks"])
+    world.tester_will_try("Bash", {"command": "true"})
+
+    world.run("tester")
+
+    assert world.tester_was() == ["refused"]
+
+
+def test_the_tester_may_search_the_whole_of_its_folder(tmp_path):
+    world = SpecialistWorld(tmp_path)
+    world.repo_with({"checks/pay_check.txt": "pays by card"}, tester_may_read=["checks"])
+    world.tester_will_try("Glob", {"pattern": "**/*.txt"})
+    world.tester_will_try("Read", {"file_path": "../engine/pay.txt"})
+
+    world.run("tester")
+
+    assert world.tester_was() == ["allowed", "refused"]

@@ -28,6 +28,24 @@ the feature file: it comes from Mainline. When you are done, run the scenario wi
 because the behaviour is missing, never because of a typo, a missing require or broken setup. Do not write \
 application code and do not commit."""
 
+# The tester run by mainline-specialist. It works in a folder without the
+# application, so it is told to run nothing: its test is run for it afterwards.
+BLIND_TESTER = """You are the tester. Write the test this one scenario needs, from the scenario's words alone. \
+Write one test for this scenario. Do not change or remove existing tests.
+
+You are working in a folder that holds the story's scenarios and the test code you may read. The application's \
+code is not here, and you do not need it.
+
+Do not run anything. When you finish, your test is applied to the repository and run there. It must fail because \
+the behaviour is missing, and for no other reason: a typo, a missing require or broken setup does not count.
+
+If the test needs something the test code does not offer yet, add it by name in the files you may edit, and leave \
+what is behind it to the builder. What you add must fail with a clear 'not built yet' when called.
+
+If the scenario can't be tested from what is here, say why and write nothing.
+
+Do not change the feature file: it comes from Mainline. Do not write application code."""
+
 CHANGED_TESTS = {"type": "json_schema", "schema": {
     "type": "object",
     "properties": {"changed_tests": {
@@ -46,8 +64,9 @@ suite with `{suite}`, and keep going until both pass. Do not commit: the runner 
 
 
 class ClaudeAgent:
-    def __init__(self, role, layout, model, commands, record, say, client=None):
+    def __init__(self, role, layout, model, commands, record, say, client=None, prompt=None):
         self.role = role
+        self.prompt = prompt
         self.layout = layout
         self.model = model
         self.commands = commands
@@ -63,7 +82,7 @@ class ClaudeAgent:
         return asyncio.run(self._work(story, scenario, feature, brief))
 
     def options(self):
-        role_prompt = (TESTER if self.role == "tester" else BUILDER).format(**self.commands)
+        role_prompt = self.prompt or (TESTER if self.role == "tester" else BUILDER).format(**self.commands)
         return ClaudeAgentOptions(
             model=self.model,
             cwd=self.layout.root,
@@ -118,7 +137,8 @@ def _brief(brief):
         lines.append(f"- {brief['naming']}")
     if brief.get("tester_may_edit"):
         lines.append(f"- You may edit only: {', '.join(brief['tester_may_edit'])}.")
-    lines.append("- An existing test may only gain lines. Removing or changing a line in one stops the run.")
+    if not brief.get("existing_tests_stay"):
+        lines.append("- An existing test may only gain lines. Removing or changing a line in one stops the run.")
     if brief.get("dsl_steps"):
         lines.append("- The test DSL's steps. Use these before writing new ones:")
         lines += [f"    {step}" for step in brief["dsl_steps"]]
