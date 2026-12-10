@@ -7,7 +7,8 @@ the specialist's container may see.
       paths from the checkout at /work and mask the folders held back,
       then the image to run, then the capability
   mainline-specialist commits JOB
-      print the commits of the story a reviewer's job covers, one to a line
+      print the commits of the story the job covers, one to a line, or
+      nothing when the job is to do one refactoring
   mainline-specialist check JOB
       read the paths a run changed, one to a line, and fail if any is
       outside the paths the job lets it edit"""
@@ -19,9 +20,11 @@ import os
 import re
 
 FIELDS = ("capability", "image", "story", "expected", "model", "plays", "may_read", "may_not_read", "may_edit")
-# A tester or a builder works on one scenario. A reviewer reads a whole story.
-COVERS = {"reviewer": ("scenarios", "commits")}
+# A tester or a builder works on one scenario. A reviewer reads a whole story,
+# and so does a refactorer to suggest. What it then does is one pick.
+A_STORY = ("scenarios", "commits")
 ONE_SCENARIO = ("scenario",)
+STEPS = {"suggest": ("step", *A_STORY), "do": ("step",)}
 FULL_HASH = re.compile(r"[0-9a-f]{40}")
 WORK = "/work"
 
@@ -44,6 +47,7 @@ class Job:
     scenario: dict | None = None
     scenarios: tuple = ()
     commits: tuple = ()
+    step: str | None = None  # a refactorer's: suggest or do
     signature: object = None  # Mainline's, once it signs jobs; the launcher will check it
 
     @classmethod
@@ -53,13 +57,18 @@ class Job:
                 given = json.load(file)
         except (OSError, ValueError) as error:
             raise NotAJob(f"{path} is not a job file: {error}") from error
-        wanted = FIELDS + COVERS.get(given.get("capability"), ONE_SCENARIO)
+        wanted = FIELDS + _covers(given, path)
         missing = [field for field in wanted if field not in given]
         if missing:
             raise NotAJob(f"{path} is not a whole job: it has no {', '.join(missing)}.")
         return cls(**{field: given[field] for field in wanted}, signature=given.get("signature"))
 
     def may_change(self, path):
+        return self.step != "suggest" and self.is_editable(path)
+
+    def is_editable(self, path):
+        """Whether the path is in the code the job is about, though a step
+        that only suggests may not change it."""
         return any(_inside(path, editable) for editable in self.may_edit)
 
     def mounts(self, checkout, seen_at):
@@ -82,6 +91,18 @@ class Job:
             if os.path.isdir(there) and any(_inside(path, readable) for readable in self.may_read):
                 arguments += ["--tmpfs", f"{WORK}/{path}:ro"]
         return arguments
+
+
+def _covers(given, path):
+    """The fields that say what this capability's job covers."""
+    capability = given.get("capability")
+    if capability == "reviewer":
+        return A_STORY
+    if capability != "refactorer":
+        return ONE_SCENARIO
+    if given.get("step") not in STEPS:
+        raise NotAJob(f"{path} is not a whole job: a refactorer's step is {' or '.join(STEPS)}.")
+    return STEPS[given["step"]]
 
 
 def _inside(path, folder):
@@ -115,6 +136,8 @@ def commits(argv, say):
     except NotAJob as refusal:
         say(str(refusal))
         return 2
+    if job.step == "do":
+        return 0
     # The launcher hands these to git, so nothing but a hash gets through.
     if not job.commits or not all(FULL_HASH.fullmatch(str(commit)) for commit in job.commits):
         say("The job's commits are not all full hashes.")

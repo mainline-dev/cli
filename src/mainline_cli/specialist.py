@@ -1,8 +1,10 @@
 """The mainline-specialist command, the entry point of the specialist's image.
 
   mainline-specialist CAPABILITY JOB   run one specialist on one job
-      --note NOTE                      with a note beside it, for the builder only
-                                       the reviewer reads the story's diff from standard input
+      --note NOTE                      with a file beside it: a note for the builder, or
+                                       the refactoring a developer picked
+                                       a reviewer, and a refactorer that suggests, read the
+                                       story's diff from standard input
   mainline-specialist mounts JOB ...   say what the launcher mounts for a job
   mainline-specialist commits JOB      say which commits that diff is made of
   mainline-specialist check JOB        check what a run changed against its job
@@ -20,23 +22,27 @@ import os
 import sys
 import time
 
-from mainline_cli import job, review
+from mainline_cli import job, refactor, review
 from mainline_cli.guards import Layout
 from mainline_cli.scenarios import Scenario
 
-CAPABILITIES = ("tester", "builder", "reviewer")
-# Whoever writes a note has seen the code, so one to the tester would leak it.
-# One to the reviewer would tell it what to think of the work.
-TAKES_A_NOTE = ("builder",)
+CAPABILITIES = ("tester", "builder", "reviewer", "refactorer")
 
 
 def parser():
     parse = argparse.ArgumentParser(prog="mainline-specialist", description="Runs one specialist on one job.")
     parse.add_argument("capability", choices=CAPABILITIES)
     parse.add_argument("job", help="the job file, as Mainline made it")
-    parse.add_argument("--note", help="a file with a note for the builder, such as the failing test's output")
-    parse.add_argument("--at", help="the commit the checkout is at, which a reviewer's answer repeats")
+    parse.add_argument("--note", help="a note for the builder, such as the failing test's output, or the pick to do")
+    parse.add_argument("--at", help="the commit the checkout is at, which the answer repeats")
     return parse
+
+
+def takes_a_note(given):
+    """Whoever writes a note has seen the code, so one to the tester would
+    leak it, and one to the reviewer, or to a refactorer that suggests, would
+    tell it what to think of the work."""
+    return given.capability == "builder" or given.step == "do"
 
 
 def main(argv=None, env=None, cwd=None, say=print, claude=None, changed=None, diff=None):
@@ -60,7 +66,7 @@ def main(argv=None, env=None, cwd=None, say=print, claude=None, changed=None, di
     if given.capability != args.capability:
         say(f"This job is for the {given.capability}, and the {args.capability} was asked to do it.")
         return 2
-    if args.note and args.capability not in TAKES_A_NOTE:
+    if args.note and not takes_a_note(given):
         say(f"The {args.capability} takes no note: it works from its job alone.")
         return 2
     try:
@@ -69,14 +75,23 @@ def main(argv=None, env=None, cwd=None, say=print, claude=None, changed=None, di
         say(f"The note can't be read: {error}")
         return 2
     folder = os.getcwd() if cwd is None else cwd
-    if args.capability != "reviewer":
-        say(json.dumps(run(given, folder, say, claude, note)))
-        return 0
-    diff = sys.stdin.read() if diff is None else diff
-    if not diff.strip():
-        say("There is no diff to review.")
-        return 2
-    say(json.dumps({**run_review(given, folder, say, claude, diff), "at": args.at}))
+    if given.step == "do":
+        try:
+            pick = refactor.read_pick(note)
+        except refactor.NotAPick as refusal:
+            say(str(refusal))
+            return 2
+        answer = run_pick(given, folder, say, claude, pick)
+    elif given.commits:
+        diff = sys.stdin.read() if diff is None else diff
+        if not diff.strip():
+            say(f"There is no diff for the {given.capability} to read.")
+            return 2
+        read_story = run_review if given.capability == "reviewer" else run_suggest
+        answer = {**read_story(given, folder, say, claude, diff), "at": args.at}
+    else:
+        answer = run(given, folder, say, claude, note)
+    say(json.dumps(answer))
     return 0
 
 
@@ -111,10 +126,35 @@ def run_review(given, folder, say, claude, diff):
     return {**_answer(given, agent, ran, started), "heads_ups": kept, "dropped": dropped}
 
 
+def run_suggest(given, folder, say, claude, diff):
+    """One refactorer run that suggests, and its answer: the refactorings
+    whose quotes check out, without the quotes."""
+    from mainline_cli.agents import READ_TOOLS
+
+    agent = _agent(given, folder, say, claude, tools=READ_TOOLS, prompt=refactor.SUGGEST, form=refactor.SUGGESTIONS)
+    started = time.monotonic()
+    ran = agent.ask(given.story, refactor.suggest_question(given, diff))
+    kept, dropped = refactor.checked(agent.handed_in.get("refactorings", []), given, diff, folder)
+    return {**_answer(given, agent, ran, started), "refactorings": kept, "dropped": dropped}
+
+
+def run_pick(given, folder, say, claude, pick):
+    """One refactorer run that makes the refactoring a developer picked, and
+    its answer. A run that hands nothing in has not done it."""
+    from mainline_cli.agents import FILE_TOOLS
+
+    agent = _agent(given, folder, say, claude, tools=FILE_TOOLS, prompt=refactor.DO, form=refactor.FINISHED)
+    started = time.monotonic()
+    ran = agent.ask(given.story, refactor.do_question(given, pick))
+    return {**_answer(given, agent, ran, started), "refactoring": pick["refactoring"],
+            "done": agent.handed_in.get("done") is True, "said": agent.handed_in.get("said", "")}
+
+
 def _agent(given, folder, say, claude, **more):
     from mainline_cli.agents import ClaudeAgent
 
-    return ClaudeAgent(given.capability, Layout(root=folder, may_edit=tuple(given.may_edit)), model=given.model,
+    may_edit = () if given.step == "suggest" else tuple(given.may_edit)
+    return ClaudeAgent(given.capability, Layout(root=folder, may_edit=may_edit), model=given.model,
                        commands={}, say=say, client=claude,
                        record=lambda story, what, details: say(f"  {given.capability} was {what}: " + " ".join(
                            str(value) for key, value in details.items() if key != "role")), **more)
