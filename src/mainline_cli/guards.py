@@ -37,11 +37,15 @@ class Layout:
         return cls(root=os.path.normpath(root))
 
     def relative(self, path):
-        """The path within the repository, or None for one outside it."""
-        full = os.path.normpath(path if os.path.isabs(path) else os.path.join(self.root, path))
-        if full != self.root and not full.startswith(self.root + os.sep):
+        """The path within the repository, or None for one outside it. Both
+        are resolved first, so a root reached through a link (macOS keeps
+        its temporary folders behind one) and a full path to the same file
+        agree, and a link inside the root that points out of it is outside."""
+        root = os.path.realpath(self.root)
+        full = os.path.realpath(path if os.path.isabs(path) else os.path.join(root, path))
+        if full != root and not full.startswith(root + os.sep):
             return None
-        return os.path.relpath(full, self.root)
+        return os.path.relpath(full, root)
 
     def is_feature(self, rel):
         return rel.endswith(".feature")
