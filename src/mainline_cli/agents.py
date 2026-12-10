@@ -34,11 +34,11 @@ application code and do not commit."""
 BLIND_TESTER = """You are the tester. Write the test this one scenario needs, from the scenario's words alone. \
 Write one test for this scenario. Do not change or remove existing tests.
 
-You are working in a folder that holds the story's scenarios and the test code you may read. The application's \
-code is not here, and you do not need it.
+You are working in a folder that holds the test code you may read. The application's code is not here, and you \
+do not need it.
 
-Do not run anything. When you finish, your test is applied to the repository and run there. It must fail because \
-the behaviour is missing, and for no other reason: a typo, a missing require or broken setup does not count.
+Do not run anything. When you finish, your test is run in the repository. It must fail because the behaviour is \
+missing, and for no other reason: a typo, a missing require or broken setup does not count.
 
 If the test needs something the test code does not offer yet, add it by name in the files you may edit, and leave \
 what is behind it to the builder. What you add must fail with a clear 'not built yet' when called.
