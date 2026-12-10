@@ -633,3 +633,52 @@ class JobWorld:
 
     def said(self, words):
         return any(words in line for line in self.output)
+
+
+class FilesWorld:
+    """A specialist's working folder with a folder beside it, and what the
+    specialist's own list and search tools say when asked, as Claude would
+    ask them."""
+
+    def __init__(self, root):
+        import pathlib
+
+        self.root = pathlib.Path(root).resolve()
+        self.work = self.root / "work"
+        self.work.mkdir()
+        self.refused = None
+
+    def _write(self, base, files):
+        for path, text in files.items():
+            (base / path).parent.mkdir(parents=True, exist_ok=True)
+            (base / path).write_text(text)
+
+    def folder_with(self, files):
+        self._write(self.work, files)
+
+    def beside_it(self, files):
+        self._write(self.root, files)
+
+    def link(self, path, to):
+        (self.work / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.work / path).symlink_to(self.root / to)
+
+    def _ask(self, name, arguments):
+        from mcp import Client
+
+        from mainline_cli.files import server
+
+        async def ask():
+            async with Client(server(str(self.work))["instance"]) as client:
+                return await client.call_tool(name, arguments)
+
+        answer = asyncio.run(ask())
+        self.refused = bool(answer.is_error)
+        self.answer = "".join(getattr(block, "text", "") for block in answer.content)
+        return [] if self.refused else [line for line in self.answer.splitlines() if line]
+
+    def listed(self, folder=None):
+        return self._ask("list_files", {} if folder is None else {"folder": folder})
+
+    def found(self, pattern, folder=None):
+        return self._ask("search_files", {"pattern": pattern, **({} if folder is None else {"folder": folder})})
