@@ -181,4 +181,6 @@ def _brief(brief):
     if brief.get("dsl_steps"):
         lines.append("- The test DSL's steps. Use these before writing new ones:")
         lines += [f"    {step}" for step in brief["dsl_steps"]]
+    if brief.get("note"):
+        lines += ["", "A note for this run:", "", brief["note"].strip()]
     return "\n".join(lines) + "\n"

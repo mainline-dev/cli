@@ -530,6 +530,7 @@ class SpecialistWorld:
         self.claude = WatchingClaude()
         self.output = []
         self.code = None
+        self.note_file = None
         self.job()
 
     def folder_with(self, files):
@@ -551,6 +552,14 @@ class SpecialistWorld:
         import json
 
         self.job_file.write_text(json.dumps(a_builder_job(**parts)))
+
+    def note(self, words):
+        """A note handed over beside the job."""
+        self.note_file = self.root / "note.txt"
+        self.note_file.write_text(words)
+
+    def note_is_missing(self):
+        self.note_file = self.root / "no_such_note.txt"
 
     def tester_will_try(self, tool_name, tool_input):
         self.claude.script.append((tool_name, tool_input))
@@ -584,7 +593,8 @@ class SpecialistWorld:
         from mainline_cli.specialist import main
 
         env = {"ANTHROPIC_API_KEY": "sk-ant-test"} if env is None else env
-        self.code = main([capability, str(self.job_file)], env=env, cwd=str(self.work),
+        note = [] if self.note_file is None else ["--note", str(self.note_file)]
+        self.code = main([capability, str(self.job_file), *note], env=env, cwd=str(self.work),
                          say=self.output.append, claude=self.claude)
 
     def tester_worked_on(self):
