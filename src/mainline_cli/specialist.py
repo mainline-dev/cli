@@ -59,7 +59,9 @@ def run(given, folder, say, claude=None):
     from mainline_cli.agents import BLIND_TESTER, ClaudeAgent
 
     layout = Layout(root=folder, tests=tuple(given.may_edit), all_readable=True)
-    tester = ClaudeAgent(given.capability, layout, model=given.model, commands={}, record=lambda *refused: None,
+    tester = ClaudeAgent(given.capability, layout, model=given.model, commands={},
+                         record=lambda story, what, details: say(f"  {given.capability} was {what}: " + " ".join(
+                             str(value) for key, value in details.items() if key != "role")),
                          say=say, client=claude, prompt=BLIND_TESTER, own_tools=True)
     started = time.monotonic()
     ran = tester.work_on(given.story, Scenario(given.scenario["name"], given.scenario["text"]), None,

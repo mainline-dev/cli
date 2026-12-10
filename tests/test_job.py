@@ -120,3 +120,15 @@ def test_the_launcher_is_told_which_capability_to_run(tmp_path):
     world.ask_for_mounts()
 
     assert world.capability() == "tester"
+
+
+def test_a_checkout_with_none_of_the_jobs_paths_starts_nothing(tmp_path):
+    world = JobWorld(tmp_path)
+    world.checkout_with([])
+    world.job(may_read=["checks", "contracts"])
+
+    world.ask_for_mounts()
+
+    assert world.code == 2
+    assert world.said("checks")
+    assert world.mounted() == {}

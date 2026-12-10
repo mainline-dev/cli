@@ -124,3 +124,32 @@ def test_a_run_answers_with_its_outcome_model_and_cost(tmp_path):
     assert answer["model"] == "claude-fable-5-2"
     assert answer["cost_usd"] == 0.37
     assert answer["sdk"]
+
+
+def test_a_run_shows_each_thing_the_tester_does(tmp_path):
+    world = SpecialistWorld(tmp_path)
+    world.folder_with({"checks/pay_check.txt": "pays by card"})
+    world.tester_will_try("Read", {"file_path": "checks/pay_check.txt"})
+    world.tester_will_try("Bash", {"command": "ls"})
+
+    world.run("tester")
+
+    assert world.showed("Read", "checks/pay_check.txt")
+    assert world.showed("Bash", "refused")
+
+
+def test_the_testers_closing_words_are_in_the_answer(tmp_path):
+    world = SpecialistWorld(tmp_path)
+    world.claude_closes_with("This scenario can't be tested from what is here.")
+
+    world.run("tester")
+
+    assert world.answer()["said"] == "This scenario can't be tested from what is here."
+
+
+def test_the_tester_answers_in_words_not_in_a_form(tmp_path):
+    world = SpecialistWorld(tmp_path)
+
+    world.run("tester")
+
+    assert world.tester_was_asked_for_words()

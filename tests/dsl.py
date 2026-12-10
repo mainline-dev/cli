@@ -323,14 +323,19 @@ class ScriptedClaude:
         self.prompts.append(prompt)
 
     async def receive_response(self):
-        from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock
+        from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolUseBlock
 
         self.decisions = []
-        for tool_name, tool_input in self.script:
+        for number, (tool_name, tool_input) in enumerate(self.script):
+            yield AssistantMessage(content=[ToolUseBlock(id=f"t{number}", name=tool_name, input=tool_input)],
+                                   model=self.model)
             self.decisions.append(await self._ask(tool_name, tool_input))
-        yield AssistantMessage(content=[TextBlock(text="Done.")], model=self.model)
+        closing = getattr(self, "closing", None)
+        if closing is None:
+            yield AssistantMessage(content=[TextBlock(text="Done.")], model=self.model)
         yield ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1,
-                            session_id="s", total_cost_usd=self.cost_usd, structured_output=self.structured)
+                            session_id="s", total_cost_usd=self.cost_usd, structured_output=self.structured,
+                            result=closing)
 
     async def _ask(self, tool_name, tool_input):
         hook_input = {"hook_event_name": "PreToolUse", "tool_name": tool_name, "tool_input": tool_input,
@@ -543,6 +548,20 @@ class SpecialistWorld:
 
     def claude_serves(self, model, cost_usd):
         self.claude.model, self.claude.cost_usd = model, cost_usd
+
+    def claude_closes_with(self, words):
+        """Claude ends with its answer as the run's result, and no message
+        of its own before it."""
+        self.claude.closing = words
+
+    def tester_was_asked_for_words(self):
+        """Whether Claude was left to end in its own words, with no form
+        to fill in as its answer."""
+        return self.claude.options.output_format is None
+
+    def showed(self, tool_name, words):
+        """Whether the run's output has a line for that tool with those words."""
+        return any(tool_name in line and words in line for line in self.output)
 
     def run(self, capability, env=None):
         from mainline_cli.specialist import main
