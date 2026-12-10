@@ -8,6 +8,7 @@ import re
 from claude_agent_sdk import create_sdk_mcp_server, tool
 
 FOLDER = {"type": "string", "description": "A folder inside your working folder. Leave out for all of it."}
+NAMES = ("mcp__files__list_files", "mcp__files__search_files")  # as Claude names them
 MOST_FILES = 1000
 MOST_LINES = 200
 LONGEST_LINE = 300

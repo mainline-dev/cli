@@ -554,6 +554,10 @@ class SpecialistWorld:
         of its own before it."""
         self.claude.closing = words
 
+    def tester_was_given(self):
+        """The built-in tools Claude was started with."""
+        return sorted(self.claude.options.tools or [])
+
     def tester_was_asked_for_words(self):
         """Whether Claude was left to end in its own words, with no form
         to fill in as its answer."""

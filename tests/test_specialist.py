@@ -78,16 +78,28 @@ def test_the_tester_runs_nothing(tmp_path):
     assert world.tester_was() == ["refused"]
 
 
-def test_the_tester_may_search_the_whole_of_its_folder(tmp_path):
+def test_the_tester_reads_nothing_outside_its_folder(tmp_path):
     world = SpecialistWorld(tmp_path)
     world.folder_with({"checks/pay_check.txt": "pays by card"})
     world.beside_the_folder({"engine/pay.txt": "takes the money"})
-    world.tester_will_try("Glob", {"pattern": "**/*.txt"})
     world.tester_will_try("Read", {"file_path": "../engine/pay.txt"})
 
     world.run("tester")
 
-    assert world.tester_was() == ["allowed", "refused"]
+    assert world.tester_was() == ["refused"]
+
+
+def test_the_tester_reads_and_writes_files_and_nothing_else(tmp_path):
+    world = SpecialistWorld(tmp_path)
+    world.tester_will_try("Monitor", {"command": "ls"})
+    world.tester_will_try("WebFetch", {"url": "https://example.com"})
+    world.tester_will_try("Skill", {"skill": "run"})
+    world.tester_will_try("Glob", {"pattern": "**/*.txt"})
+
+    world.run("tester")
+
+    assert world.tester_was() == ["refused", "refused", "refused", "refused"]
+    assert world.tester_was_given() == ["Edit", "Read", "Write"]
 
 
 def test_the_tester_reads_its_folder_by_full_path(tmp_path):
