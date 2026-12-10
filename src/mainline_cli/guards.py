@@ -17,8 +17,11 @@ from dataclasses import dataclass
 
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
+from mainline_cli import files
+
 READS = {"Read": "file_path", "NotebookRead": "notebook_path"}
-WRITES = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
+WRITES = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path",
+          files.EDIT: "path"}
 SEARCHES = {"Grep", "Glob"}
 # A subagent's own tool calls might not come back through this guard.
 NEVER = {"Task", "Agent"}
@@ -147,6 +150,8 @@ class ToolGuard:
             rel = layout.relative(tool_input.get(WRITES[tool_name], ""))
             if rel is None or layout.is_feature(rel) or not layout.is_editable(rel):
                 return f"The {self.role} may change only: {', '.join(layout.may_edit)}. Feature files never change."
+            if tool_name != files.EDIT and rel in map(os.path.normpath, files.single(layout.root, layout.may_edit)):
+                return f"Change {rel} with your edit_file tool: only the file itself can be written, not its folder."
         return None
 
     def _tester(self, tool_name, tool_input):

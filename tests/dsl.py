@@ -325,7 +325,7 @@ class ScriptedClaude:
     async def receive_response(self):
         from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolUseBlock
 
-        self.decisions = []
+        self.decisions, self.reasons = [], []
         for number, (tool_name, tool_input) in enumerate(self.script):
             yield AssistantMessage(content=[ToolUseBlock(id=f"t{number}", name=tool_name, input=tool_input)],
                                    model=self.model)
@@ -344,6 +344,7 @@ class ScriptedClaude:
             for hook in matcher.hooks:
                 answer = await hook(hook_input, "t", {"signal": None})
                 if answer.get("hookSpecificOutput", {}).get("permissionDecision") == "deny":
+                    self.reasons.append(answer["hookSpecificOutput"]["permissionDecisionReason"])
                     return "refused"
         if tool_name in self.NEVER_ASK:
             return "allowed"
@@ -646,6 +647,10 @@ class SpecialistWorld:
         """Whether each thing the tester tried was allowed or refused."""
         return self.claude.decisions
 
+    def builder_was_told_why(self):
+        """The reason given for each refusal."""
+        return self.claude.reasons
+
     def claude_serves(self, model, cost_usd):
         self.claude.model, self.claude.cost_usd = model, cost_usd
 
@@ -849,6 +854,23 @@ class FilesWorld:
         self.work = self.root / "work"
         self.work.mkdir()
         self.refused = None
+        self.alone = ()
+
+    def may_change(self, *files):
+        """The single files the specialist's job lets it change, each in a
+        folder it may not."""
+        self.alone = files
+
+    def holds(self, path):
+        return (self.work / path).read_bytes().decode()
+
+    def lock_the_folder(self):
+        """Nothing can be added to the working folder or taken from it, as
+        when it is mounted read-only with one file in it writable."""
+        self.work.chmod(0o555)
+
+    def unlock_the_folder(self):
+        self.work.chmod(0o755)
 
     def _write(self, base, files):
         for path, text in files.items():
@@ -871,7 +893,7 @@ class FilesWorld:
         from mainline_cli.files import server
 
         async def ask():
-            async with Client(server(str(self.work))["instance"]) as client:
+            async with Client(server(str(self.work), self.alone)["instance"]) as client:
                 return await client.call_tool(name, arguments)
 
         answer = asyncio.run(ask())
@@ -884,3 +906,17 @@ class FilesWorld:
 
     def found(self, pattern, folder=None):
         return self._ask("search_files", {"pattern": pattern, **({} if folder is None else {"folder": folder})})
+
+    def tools(self):
+        from mcp import Client
+
+        from mainline_cli.files import server
+
+        async def ask():
+            async with Client(server(str(self.work), self.alone)["instance"]) as client:
+                return sorted(tool.name for tool in (await client.list_tools()).tools)
+
+        return asyncio.run(ask())
+
+    def edit(self, path, old, new):
+        self._ask("edit_file", {"path": path, "old_text": old, "new_text": new})

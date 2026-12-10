@@ -107,9 +107,12 @@ class ClaudeAgent:
         self.say = say
         self.record = record
         self.story_id = None
+        # The files a specialist's job names one by one.
+        self.alone = files.single(layout.root, layout.may_edit) if tools else ()
         self.guard = ToolGuard(role, layout, lambda what, details: self.record(self.story_id, what, details),
                                commands=commands,
-                               only={*tools, *files.NAMES, *([HANDS_IN] if form else [])} if tools else None)
+                               only={*tools, *files.NAMES, *([files.EDIT] if self.alone else []),
+                                     *([HANDS_IN] if form else [])} if tools else None)
         self.client = client or ClaudeSDKClient
 
     def work_on(self, story, scenario, feature, brief=None):
@@ -130,7 +133,7 @@ class ClaudeAgent:
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[self._hook])]},
             # A specialist takes nothing from the checkout: its settings can hold hooks, which run commands.
             setting_sources=[] if self.tools else ["project"],
-            mcp_servers={"files": files.server(self.layout.root)} if self.tools else {},
+            mcp_servers={"files": files.server(self.layout.root, self.alone)} if self.tools else {},
             tools=list(self.tools) if self.tools else None,
             output_format=self.form,
         )
