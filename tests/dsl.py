@@ -487,7 +487,8 @@ class SpecialistWorld:
     """One run of mainline-specialist in a made-up repository, against a
     fake Mainline and a scripted Claude."""
 
-    CONFIG = 'trunk = "master"\n\n[tests]\nrun_one = "true"\nrun_all = "true"\ntester_may_read = {paths}\n'
+    CONFIG = ('trunk = "master"\n\n[tests]\nrun_one = "true"\nrun_all = "true"\ntester_may_read = {paths}\n'
+              'tester_may_not_read = {held_back}\n')
 
     def __init__(self, root):
         import pathlib
@@ -498,7 +499,7 @@ class SpecialistWorld:
         self.output = []
         self.code = None
 
-    def repo_with(self, files, tester_may_read):
+    def repo_with(self, files, tester_may_read, tester_may_not_read=()):
         import json
         import subprocess
 
@@ -508,7 +509,8 @@ class SpecialistWorld:
         git("init", "-q", "-b", "master")
         git("config", "user.email", "specialist@example.com")
         git("config", "user.name", "Specialist")
-        (self.root / ".mainline.toml").write_text(self.CONFIG.format(paths=json.dumps(tester_may_read)))
+        (self.root / ".mainline.toml").write_text(self.CONFIG.format(
+            paths=json.dumps(tester_may_read), held_back=json.dumps(list(tester_may_not_read))))
         for path, text in files.items():
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             (self.root / path).write_text(text)
@@ -521,6 +523,13 @@ class SpecialistWorld:
 
     def tester_read(self, path):
         return self.claude.files.get(path)
+
+    def tester_will_try(self, tool_name, tool_input):
+        self.claude.script.append((tool_name, tool_input))
+
+    def tester_was(self):
+        """Whether each thing the tester tried was allowed or refused."""
+        return self.claude.decisions
 
     def story_has(self, scenario_names):
         self.fake.scenarios = list(scenario_names)

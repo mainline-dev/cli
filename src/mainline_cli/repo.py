@@ -219,7 +219,8 @@ class GitRepo:
     def tester_copy(self):
         """A plain folder, outside the repository and without git, holding
         only what [tests] tester_may_read names (the test folders unless it
-        says otherwise), as last committed, and Mainline's feature file. The
+        says otherwise), as last committed and without anything
+        tester_may_not_read names inside them, and Mainline's feature file. The
         tester works there, so the application's source isn't there to read,
         nor any history to read it from."""
         copy = TesterCopy(pathlib.Path(tempfile.mkdtemp(prefix="mainline-tester-")))
@@ -229,6 +230,9 @@ class GitRepo:
                                      cwd=self.root, capture_output=True, check=True).stdout
             with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
                 tar.extractall(copy.root, filter="data")
+        for held_back in self.tests.get("tester_may_not_read", []):
+            shutil.rmtree(copy.root / held_back, ignore_errors=True)
+            (copy.root / held_back).unlink(missing_ok=True)
         if self.feature_path:
             target = copy.root / self.feature_path
             target.parent.mkdir(parents=True, exist_ok=True)

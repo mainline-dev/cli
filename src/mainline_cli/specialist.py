@@ -32,7 +32,7 @@ def parser():
 
 
 def main(argv=None, env=None, cwd=None, say=print, sign_in=None, claude=None):
-    from mainline_cli.agents import ClaudeAgent
+    from mainline_cli.agents import BLIND_TESTER, ClaudeAgent
     from mainline_cli.mainline import Mainline
     from mainline_cli.sign_in import SignIn
 
@@ -54,10 +54,11 @@ def main(argv=None, env=None, cwd=None, say=print, sign_in=None, claude=None):
             return 2
         repo.place_feature(story, feature)
         folder = repo.tester_copy()
-        layout = dataclasses.replace(repo.layout, root=str(folder.root), tests=tuple(repo.tester_may_read()))
-        tester = ClaudeAgent("tester", layout, model=args.model, commands=repo.commands, record=mainline.record,
-                             say=say, client=claude)
-        tester.work_on(story, scenario, feature, brief=repo.tester_brief())
+        layout = dataclasses.replace(repo.layout, root=str(folder.root), tests=tuple(repo.tester_may_read()),
+                                     all_readable=True)
+        tester = ClaudeAgent("tester", layout, model=args.model, commands={}, record=mainline.record,
+                             say=say, client=claude, prompt=BLIND_TESTER)
+        tester.work_on(story, scenario, feature, brief={**repo.tester_brief(), "existing_tests_stay": True})
     finally:
         signed_in.close()
     say(f"The tester worked in {folder.root}.")
