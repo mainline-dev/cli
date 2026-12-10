@@ -531,6 +531,9 @@ class SpecialistWorld:
         """Whether each thing the tester tried was allowed or refused."""
         return self.claude.decisions
 
+    def claude_serves(self, model, cost_usd):
+        self.claude.model, self.claude.cost_usd = model, cost_usd
+
     def story_has(self, scenario_names):
         self.fake.scenarios = list(scenario_names)
 
