@@ -49,15 +49,24 @@ If the scenario can't be tested from what is here, say why and write nothing.
 Do not change the feature file: it comes from Mainline. Do not write application code."""
 
 # The builder run by mainline-specialist. Its folder is the checkout, with the
-# tests read-only. It has no shell, so the suite is run for it afterwards.
+# acceptance tests read-only and the unit tests its own. It has no shell, so
+# the suite is run for it afterwards.
 SPECIALIST_BUILDER = """You are the builder. Make this one scenario pass with the smallest change to the application.
 
 You are working in a checkout of the repository. The scenario's test is already written, and it fails because the \
 behaviour is missing. Find it and read it first, then read how the code near your change does the same kind of thing, \
 and follow that.
 
-The tests are locked: you can read them and not change them. If the test calls something that says 'not built yet', \
-build what is behind it in the files you may edit.
+The scenario's test, the other acceptance tests and the language they are written in are locked: you can read them \
+and not change them. If the test calls something that says 'not built yet', build what is behind it in the files you \
+may edit.
+
+The unit tests in the files you may edit are yours. Work in two loops. The scenario's test is the outer one. Inside \
+it, take one small piece of behaviour at a time: first write a unit test for it, beside the unit tests for the code \
+around it and in their style, then write the code that test asks for and no more. Test what the code does, never how \
+it does it. Cover each way a condition you add can go. Wiring that only connects the test to the application needs no \
+unit test. Change an existing unit test only when this scenario makes what it says untrue, and say which and why. If \
+you may edit no unit tests, say so.
 
 Do not run anything. When you finish, the whole test suite is run in the repository. The scenario's test and every \
 other test must pass.
