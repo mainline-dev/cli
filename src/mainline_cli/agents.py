@@ -16,6 +16,7 @@ from claude_agent_sdk import (
     HookMatcher,
     ResultMessage,
     TextBlock,
+    ToolUseBlock,
 )
 
 from mainline_cli import files
@@ -95,7 +96,8 @@ class ClaudeAgent:
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[self._hook])]},
             setting_sources=["project"],
             mcp_servers={"files": files.server(self.layout.root)} if self.own_tools else {},
-            output_format=CHANGED_TESTS if self.role == "tester" else None,
+            # The runner's tester fills in a form. A specialist ends in its own words.
+            output_format=CHANGED_TESTS if self.role == "tester" and not self.own_tools else None,
         )
 
     async def _hook(self, hook_input, tool_use_id, context):
@@ -116,8 +118,12 @@ class ClaudeAgent:
                         if isinstance(block, TextBlock) and block.text.strip():
                             said = block.text.strip()
                             self.say(f"  {self.role}: {said}")
+                        elif isinstance(block, ToolUseBlock):
+                            target = " ".join(str(value) for value in self.guard._target(block.name, block.input).values())
+                            self.say(f"  {self.role} uses {block.name} {target}".rstrip())
                 elif isinstance(message, ResultMessage):
                     cost = message.total_cost_usd or 0.0
+                    said = said or (message.result or "").strip()
                     if isinstance(message.structured_output, dict):
                         changed = message.structured_output.get("changed_tests", [])
                     if message.is_error:

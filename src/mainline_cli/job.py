@@ -57,6 +57,9 @@ class Job:
         repository's path on the developer's machine, `seen_at` is where
         this program can see it. A path the checkout lacks is passed over:
         Docker would create it there otherwise."""
+        if not any(os.path.exists(os.path.join(seen_at, path)) for path in self.may_read):
+            raise NotAJob(f"None of the job's paths ({', '.join(self.may_read)}) is in the checkout at {checkout}, "
+                          "as Docker sees it. Is the checkout in a folder Docker may mount?")
         arguments = []
         for path in self.may_read:
             if os.path.exists(os.path.join(seen_at, path)):
