@@ -100,3 +100,13 @@ def test_a_path_that_only_starts_like_an_editable_one_is_outside(tmp_path):
 
     assert world.code == 1
     assert world.said("checks_old/pay.txt")
+
+
+def test_the_launcher_is_told_which_image_to_run(tmp_path):
+    world = JobWorld(tmp_path)
+    world.checkout_with(["checks/pay_check.txt"])
+    world.job(image="mainline/specialist:0.3.1")
+
+    world.ask_for_mounts()
+
+    assert world.image() == "mainline/specialist:0.3.1"

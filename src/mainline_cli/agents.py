@@ -69,6 +69,7 @@ class ClaudeAgent:
         self.role = role
         self.prompt = prompt
         self.own_tools = own_tools
+        self.said, self.outcome = "", None  # the last run's closing words, and how it ended
         self.layout = layout
         self.model = model
         self.commands = commands
@@ -105,7 +106,7 @@ class ClaudeAgent:
         return {}
 
     async def _work(self, story, scenario, feature, brief=None):
-        model, cost, changed = self.model, 0.0, []
+        model, cost, changed, said, outcome = self.model, 0.0, [], "", "finished"
         async with self.client(options=self.options()) as claude:
             await claude.query(self._prompt(story, scenario, feature) + _brief(brief))
             async for message in claude.receive_response():
@@ -113,19 +114,22 @@ class ClaudeAgent:
                     model = message.model or model
                     for block in message.content:
                         if isinstance(block, TextBlock) and block.text.strip():
-                            self.say(f"  {self.role}: {block.text.strip()}")
+                            said = block.text.strip()
+                            self.say(f"  {self.role}: {said}")
                 elif isinstance(message, ResultMessage):
                     cost = message.total_cost_usd or 0.0
                     if isinstance(message.structured_output, dict):
                         changed = message.structured_output.get("changed_tests", [])
                     if message.is_error:
+                        outcome = f"stopped: {message.subtype}"
                         self.say(f"  {self.role} stopped: {message.subtype}")
+        self.said, self.outcome = said, outcome
         ran = {"model": model, "cost_usd": cost}
         return {**ran, "changed_tests": changed} if self.role == "tester" else ran
 
     def _prompt(self, story, scenario, feature):
-        return (f"Story: {story['title']}\n\nThe whole feature file, from Mainline:\n\n{feature}\n\n"
-                f"Work on this scenario only:\n\n{scenario.text}\n")
+        whole = f"The whole feature file, from Mainline:\n\n{feature}\n\n" if feature else ""
+        return f"Story: {story['title']}\n\n{whole}Work on this scenario only:\n\n{scenario.text}\n"
 
 
 def _brief(brief):
@@ -134,6 +138,7 @@ def _brief(brief):
     if not brief:
         return ""
     lines = ["", "How this repository's tests work:"]
+    lines += [f"- {play}" for play in brief.get("plays", [])]
     if brief.get("acceptance"):
         lines.append(f"- Put the scenario's test in {brief['acceptance']}.")
     if brief.get("naming"):
