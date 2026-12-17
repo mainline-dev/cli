@@ -132,24 +132,27 @@ def _read(path):
 
 def run(given, folder, say, converse, note=None):
     """One tester or builder run on one job, and its answer."""
-    agent, seconds = _work(
-        given,
-        folder,
-        say,
-        converse,
-        {"tester": instructions.BLIND_TESTER, "builder": instructions.SPECIALIST_BUILDER}[given.capability],
-        instructions.question(
-            given.story,
-            Scenario(given.scenario["name"], given.scenario["text"]),
-            brief={
-                "tester_may_edit": list(given.may_edit),
-                "existing_tests_stay": True,
-                "plays": list(given.plays),
-                "note": note,
-            },
-        ),
-    )
-    return {**_answer(given, agent, seconds), "scenario": given.scenario["name"], "said": agent.said}
+    scenario = Scenario(given.scenario["name"], given.scenario["text"])
+    brief = {
+        "tester_may_edit": list(given.may_edit),
+        "existing_tests_stay": True,
+        "plays": list(given.plays),
+        "note": note,
+    }
+    updates = given.old_test if given.capability == "tester" else None
+    if updates:
+        told = instructions.OLD_TEST_UPDATER
+        question = instructions.old_test_question(given.story, scenario, updates, brief)
+    else:
+        told = {"tester": instructions.BLIND_TESTER, "builder": instructions.SPECIALIST_BUILDER}[given.capability]
+        question = instructions.question(given.story, scenario, brief=brief)
+    agent, seconds = _work(given, folder, say, converse, told, question)
+    return {
+        **_answer(given, agent, seconds),
+        "scenario": given.scenario["name"],
+        **({"old_test": updates} if updates else {}),
+        "said": agent.said,
+    }
 
 
 def run_review(given, folder, say, converse, diff):

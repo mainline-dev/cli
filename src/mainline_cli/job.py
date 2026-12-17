@@ -34,6 +34,9 @@ FULL_HASH = re.compile(r"[0-9a-f]{40}")
 WORK = "/work"
 
 
+OLD_TEST = ("file", "name")
+
+
 class NotAJob(Exception):
     pass
 
@@ -53,6 +56,7 @@ class Job:
     scenarios: tuple = ()
     commits: tuple = ()
     step: str | None = None  # a refactorer's: suggest or do
+    old_test: dict | None = None  # a tester's: the older test to bring in line with the scenario, by its file and name
     provider: str = "anthropic"  # who serves the model; a job made before jobs said so is Anthropic's
     signature: object = None  # Mainline's, once it signs jobs; the launcher will check it
 
@@ -73,7 +77,12 @@ class Job:
                 f"{path} is for the provider {provider!r}. A specialist runs on {', '.join(PROVIDERS)}. "
                 "If Mainline offers it, the specialist's image is out of date."
             )
-        return cls(**{field: given[field] for field in wanted}, signature=given.get("signature"), provider=provider)
+        return cls(
+            **{field: given[field] for field in wanted},
+            signature=given.get("signature"),
+            provider=provider,
+            old_test=_old_test(given, path),
+        )
 
     def may_change(self, path):
         return self.step != "suggest" and self.is_editable(path)
@@ -120,6 +129,16 @@ class Job:
             if _depth(path, self.may_read) > _depth(path, self.may_not_read):
                 arguments += _cover(path, a_folder=os.path.isdir(there))
         return arguments
+
+
+def _old_test(given, path):
+    """The older test the job is to update, or None for a job that isn't."""
+    named = given.get("old_test")
+    if named is None:
+        return None
+    if not isinstance(named, dict) or not all(isinstance(named.get(part), str) and named[part] for part in OLD_TEST):
+        raise NotAJob(f"{path} is not a whole job: its old test needs a {' and a '.join(OLD_TEST)}.")
+    return {part: named[part] for part in OLD_TEST}
 
 
 def _covers(given, path):

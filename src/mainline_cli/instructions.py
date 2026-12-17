@@ -19,6 +19,27 @@ If the scenario can't be tested from what is here, say why and write nothing.
 
 Do not change the feature file: it comes from Mainline. Do not write application code."""
 
+# The same tester, on a job that names an older test a new scenario made out
+# of date. The person whose story it is has said so.
+OLD_TEST_UPDATER = """You are the tester. A new scenario changes something an older test relies on. The person whose \
+story this is has said the older test is out of date. Bring that one test in line with the new scenario, from the \
+scenario's words alone.
+
+Change that test and nothing else. Keep its name. Leave every other test in its file as it is, and any setup they \
+share. Write no new test: the new scenario has its own.
+
+Keep what the older test checks, as far as the new scenario leaves it true. Often only its setup has to change, so \
+that it describes a case the new scenario doesn't touch. Never empty it, skip it or make it check less to get it to \
+pass.
+
+You are working in a folder that holds the test code you may read. The application's code is not here, and you \
+do not need it.
+
+Do not run anything. When you finish, the whole test suite is run in the repository. The older test must pass, and \
+so must the new scenario's test and every other.
+
+If the older test can't be brought in line by changing it alone, say why and change nothing."""
+
 # The builder run by mainline-specialist. Its folder is the checkout, with the
 # acceptance tests read-only and the unit tests its own. It has no shell, so
 # the suite is run for it afterwards.
@@ -51,6 +72,13 @@ Do not commit."""
 def question(story, scenario, feature=None, brief=None):
     whole = f"The whole feature file, from Mainline:\n\n{feature}\n\n" if feature else ""
     return f"Story: {story['title']}\n\n{whole}Work on this scenario only:\n\n{scenario.text}\n" + _brief(brief)
+
+
+def old_test_question(story, scenario, old_test, brief):
+    return (
+        f"Story: {story['title']}\n\nThe new scenario:\n\n{scenario.text}\n\n"
+        f"The older test to bring in line with it is in {old_test['file']}:\n\n{old_test['name']}\n" + _brief(brief)
+    )
 
 
 def _brief(brief):

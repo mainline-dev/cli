@@ -759,6 +759,10 @@ class SpecialistWorld:
     def tester_was_told(self, words):
         return bool(self.provider.requests) and words in self.provider.question()
 
+    def tester_was_instructed(self, words):
+        """Whether the words are in what a tester is told before its job."""
+        return bool(self.provider.requests) and words in str(self.provider.instructions())
+
     def holds(self, path):
         there = self.work / path
         return there.read_text() if there.exists() else None
