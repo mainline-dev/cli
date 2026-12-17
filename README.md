@@ -86,5 +86,7 @@ docker run --rm ghcr.io/sigstore/cosign/cosign:v3.1.6 verify "$IMAGE" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-It says "The code-signing certificate was verified", then gives the signature
-as JSON, where `githubWorkflowSha` is the commit the image was built from.
+It says "The code-signing certificate was verified" when the image was signed
+by this repo's workflow on master. To check the commit it was built from too,
+add `--certificate-github-workflow-sha` with the commit's full hash, which the
+run's summary links to: the check then passes only for that commit.
