@@ -60,13 +60,31 @@ for Intel and ARM machines by `.github/workflows/publish.yml` on each push to
 master. Mainline's jobs name the image by its digest, so every machine runs the
 same build, and the launcher checks its signature before running it.
 
-Anyone can check that an image came from this repo's workflow, with
+Anyone can check that an image came from this repo's workflow. First find the
+image's digest, the `sha256:` and 64 characters after it:
+
+- the image your machine runs is the `image` in the job your coding agent gets
+  from Mainline;
+- each image published is named at the top of its run's summary, under
+  Actions, "Publish the specialist's image".
+
+Put the whole name in a variable, then check it with
 [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
 
 ```
-cosign verify ghcr.io/mainline-dev/specialist@sha256:<digest> \
+IMAGE=ghcr.io/mainline-dev/specialist@sha256:...
+cosign verify "$IMAGE" \
   --certificate-identity https://github.com/mainline-dev/cli/.github/workflows/publish.yml@refs/heads/master \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-The answer names the commit the image was built from.
+Without cosign installed, Docker runs it from cosign's own image:
+
+```
+docker run --rm ghcr.io/sigstore/cosign/cosign:v3.1.6 verify "$IMAGE" \
+  --certificate-identity https://github.com/mainline-dev/cli/.github/workflows/publish.yml@refs/heads/master \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+It says "The code-signing certificate was verified", then gives the signature
+as JSON, where `githubWorkflowSha` is the commit the image was built from.
