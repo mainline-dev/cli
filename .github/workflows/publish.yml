@@ -102,6 +102,11 @@ jobs:
           docker buildx imagetools create -t "$IMAGE:$GITHUB_SHA" "${builds[@]}"
           digest="$(docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" --format '{{json .Manifest}}' | jq -r .digest)"
           cosign sign --yes "$IMAGE@$digest"
+          # The check anyone can make, made here first: a publish that can't
+          # be verified as this workflow's own fails.
+          cosign verify "$IMAGE@$digest" \
+            --certificate-identity https://github.com/mainline-dev/cli/.github/workflows/publish.yml@refs/heads/master \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
           {
             echo "Published $IMAGE@$digest"
             echo
