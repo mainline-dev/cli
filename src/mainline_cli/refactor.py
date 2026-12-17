@@ -59,14 +59,21 @@ When you finish, hand in:
 
 
 def _form(**properties):
-    return {"type": "json_schema", "schema": {"type": "object", "properties": properties, "required": list(properties)}}
+    return {"type": "object", "properties": properties, "required": list(properties)}
 
 
 _TEXT = {"type": "string"}
-SUGGESTIONS = _form(refactorings={
-    "description": f"At most {MOST}, most worthwhile first", "type": "array",
-    "items": {"type": "object", "required": ["refactoring", "what", "reason", "path", "quote"],
-              "properties": {"refactoring": _TEXT, "what": _TEXT, "reason": _TEXT, "path": _TEXT, "quote": _TEXT}}})
+SUGGESTIONS = _form(
+    refactorings={
+        "description": f"At most {MOST}, most worthwhile first",
+        "type": "array",
+        "items": {
+            "type": "object",
+            "required": ["refactoring", "what", "reason", "path", "quote"],
+            "properties": {"refactoring": _TEXT, "what": _TEXT, "reason": _TEXT, "path": _TEXT, "quote": _TEXT},
+        },
+    }
+)
 FINISHED = _form(done={"type": "boolean"}, said=_TEXT)
 
 
@@ -88,8 +95,15 @@ def checked(suggested, given, diff, folder):
         path = os.path.normpath(one["path"])
         line = quotes.line_in_file(one["quote"], path, folder)
         if line and path in touched and given.is_editable(path):
-            kept.append({"refactoring": one["refactoring"], "what": one["what"], "reason": one["reason"],
-                         "path": path, "line": line})
+            kept.append(
+                {
+                    "refactoring": one["refactoring"],
+                    "what": one["what"],
+                    "reason": one["reason"],
+                    "path": path,
+                    "line": line,
+                }
+            )
     return kept[:MOST], len(suggested) - len(kept)
 
 
@@ -107,7 +121,9 @@ def read_pick(text):
 def do_question(given, pick):
     """What the refactorer is asked about one pick."""
     plays = "".join(f"- {play}\n" for play in given.plays)
-    return (f"Story: {given.story['title']}\n\nThe refactoring to make: {pick['refactoring']}\n"
-            f"Where: {pick['path']}, line {pick['line']}\nWhat it does: {pick['what']}\nWhy: {pick['reason']}\n\n"
-            + (f"The team's plays:\n\n{plays}\n" if plays else "")
-            + f"You may edit only: {', '.join(given.may_edit)}.\n")
+    return (
+        f"Story: {given.story['title']}\n\nThe refactoring to make: {pick['refactoring']}\n"
+        f"Where: {pick['path']}, line {pick['line']}\nWhat it does: {pick['what']}\nWhy: {pick['reason']}\n\n"
+        + (f"The team's plays:\n\n{plays}\n" if plays else "")
+        + f"You may edit only: {', '.join(given.may_edit)}.\n"
+    )

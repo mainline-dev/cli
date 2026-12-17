@@ -1,37 +1,23 @@
-"""The specialist's own file tools. It has no shell, so it finds its way round
-its folder by listing and searching with these. They see the folder they are
-given and nothing outside it.
-
-A job may also name a single file to change. Claude's own tools write a new
-file beside the old one and swap them, which can't be done where only the file
-itself is writable, so there is a tool that changes it where it is."""
+"""A specialist's own file tools. It has no shell, so it finds its way round its
+folder by listing and searching with these. They see the folder they are given
+and nothing outside it. What it may change there is for the guard to say."""
 
 import os
 import re
 
-from claude_agent_sdk import create_sdk_mcp_server, tool
-
-FOLDER = {"type": "string", "description": "A folder inside your working folder. Leave out for all of it."}
-NAMES = ("mcp__files__list_files", "mcp__files__search_files")  # as Claude names them
-EDIT = "mcp__files__edit_file"  # only where a job names a single file
 MOST_FILES = 1000
 MOST_LINES = 200
 LONGEST_LINE = 300
+MOST_READ = 2000
 
 
 class Refused(Exception):
     pass
 
 
-def single(root, paths):
-    """Those of the paths that are a file, not a folder."""
-    return tuple(path for path in paths if os.path.isfile(os.path.join(root, path)))
-
-
 class Folder:
-    def __init__(self, root, alone=()):
+    def __init__(self, root):
         self.root = os.path.realpath(root)
-        self.alone = alone
 
     def files(self, folder="."):
         """Every file under a folder, as paths from the working folder. A
@@ -42,8 +28,11 @@ class Folder:
         found = []
         for here, folders, names in os.walk(start):
             folders[:] = sorted(name for name in folders if self._inside(os.path.join(here, name)))
-            found += [os.path.relpath(os.path.join(here, name), self.root) for name in names
-                      if self._inside(os.path.join(here, name))]
+            found += [
+                os.path.relpath(os.path.join(here, name), self.root)
+                for name in names
+                if self._inside(os.path.join(here, name))
+            ]
         return sorted(found)
 
     def matches(self, pattern, folder="."):
@@ -55,28 +44,64 @@ class Folder:
         for path in self.files(folder):
             try:
                 with open(os.path.join(self.root, path), encoding="utf-8") as file:
-                    found += [f"{path}:{number}: {line.rstrip()[:LONGEST_LINE]}"
-                              for number, line in enumerate(file, 1) if wanted.search(line)]
+                    found += [
+                        f"{path}:{number}: {line.rstrip()[:LONGEST_LINE]}"
+                        for number, line in enumerate(file, 1)
+                        if wanted.search(line)
+                    ]
             except (OSError, UnicodeDecodeError):
                 continue
         return found
 
-    def edit(self, path, old, new):
-        """Changes one of the single files where it is, keeping its line
-        endings."""
-        real = self._inside(path)
-        if real is None or real not in [self._inside(each) for each in self.alone]:
-            raise Refused(f"'{path}' is not one of these: {', '.join(self.alone)}.")
+    def listing(self, folder="."):
+        return _first(self.files(folder), MOST_FILES) or "There are no files here."
+
+    def search(self, pattern, folder="."):
+        return _first(self.matches(pattern, folder), MOST_LINES) or "Nothing matches."
+
+    def read(self, path, start=1):
+        lines = self._text(path).splitlines()
+        start = max(start, 1)
+        shown = [f"{number}\t{line}" for number, line in enumerate(lines[start - 1 : start - 1 + MOST_READ], start)]
+        left = len(lines) - (start - 1 + len(shown))
+        if left > 0:
+            shown.append(f"... and {left} more lines. Read from line {start + len(shown)} to go on.")
+        return "\n".join(shown) or f"{path} has nothing from line {start}."
+
+    def write(self, path, content):
+        real = self._within(path)
         try:
-            with open(real, encoding="utf-8", newline="") as file:
-                text = file.read()
-            times = text.count(old)
-            if times != 1:
-                raise Refused(f"The old text is in {path} {times} times. Give text that is there exactly once.")
-            with open(real, "w", encoding="utf-8", newline="") as file:
-                file.write(text.replace(old, new))
+            os.makedirs(os.path.dirname(real), exist_ok=True)
+            _put(real, content)
+        except (OSError, UnicodeError) as error:
+            raise Refused(f"{path} can't be written: {error}.") from error
+        return f"Wrote {path}."
+
+    def edit(self, path, old, new):
+        """Changes the file where it is, keeping its line endings. Only the
+        file itself need be writable, and not the folder it is in."""
+        text = self._text(path)
+        times = text.count(old) if old else 0
+        if times != 1:
+            raise Refused(f"The old text is in {path} {times} times. Give text that is there exactly once.")
+        try:
+            _put(self._within(path), text.replace(old, new))
         except (OSError, UnicodeError) as error:
             raise Refused(f"{path} can't be changed: {error}.") from error
+        return f"Changed {path}."
+
+    def _text(self, path):
+        try:
+            with open(self._within(path), encoding="utf-8", newline="") as file:
+                return file.read()
+        except (OSError, UnicodeError) as error:
+            raise Refused(f"{path} can't be read: {error}.") from error
+
+    def _within(self, path):
+        real = self._inside(path)
+        if real is None:
+            raise Refused(f"'{path}' is outside your working folder.")
+        return real
 
     def _inside(self, path):
         """The real path, or None for one outside the working folder."""
@@ -84,48 +109,13 @@ class Folder:
         return real if real == self.root or real.startswith(self.root + os.sep) else None
 
 
-def _answer(lines, most, nothing):
+def _put(real, text):
+    with open(real, "w", encoding="utf-8", newline="") as file:
+        file.write(text)
+
+
+def _first(lines, most):
     left_out = len(lines) - most
     if left_out > 0:
         lines = lines[:most] + [f"... and {left_out} more. Ask for one folder to see the rest."]
-    return {"content": [{"type": "text", "text": "\n".join(lines) or nothing}]}
-
-
-def _refusal(refused):
-    return {"content": [{"type": "text", "text": str(refused)}], "is_error": True}
-
-
-def server(root, alone=()):
-    folder = Folder(root, alone)
-
-    @tool("list_files", "List the files in your working folder, or in one folder inside it.",
-          {"type": "object", "properties": {"folder": FOLDER}})
-    async def list_files(args):
-        try:
-            return _answer(folder.files(args.get("folder") or "."), MOST_FILES, "")
-        except Refused as refused:
-            return _refusal(refused)
-
-    @tool("search_files", "Find the lines in your working folder's files that match a regular expression.",
-          {"type": "object", "properties": {"pattern": {"type": "string", "description": "A regular expression."},
-                                            "folder": FOLDER}, "required": ["pattern"]})
-    async def search_files(args):
-        try:
-            return _answer(folder.matches(args["pattern"], args.get("folder") or "."), MOST_LINES, "")
-        except Refused as refused:
-            return _refusal(refused)
-
-    @tool("edit_file", f"Replace text in one of these files: {', '.join(alone)}. Use your Edit tool for any other.",
-          {"type": "object", "properties": {
-              "path": {"type": "string"},
-              "old_text": {"type": "string", "description": "Text that is in the file exactly once."},
-              "new_text": {"type": "string", "description": "What to put in its place."}},
-           "required": ["path", "old_text", "new_text"]})
-    async def edit_file(args):
-        try:
-            folder.edit(args["path"], args["old_text"], args["new_text"])
-        except Refused as refused:
-            return _refusal(refused)
-        return _answer([], 1, f"Changed {args['path']}.")
-
-    return create_sdk_mcp_server("files", tools=[list_files, search_files, *([edit_file] if alone else [])])
+    return "\n".join(lines)

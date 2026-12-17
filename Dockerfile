@@ -1,5 +1,6 @@
-# The specialist's image: the program and its pinned SDK, and none of a
-# team's code. A capability's paths are mounted at /work when it runs.
+# The specialist's image: the program, Python and git, and none of a team's
+# code. It holds no agent SDK and no coding agent's program, so it doesn't
+# change when they do. A capability's paths are mounted at /work when it runs.
 FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*

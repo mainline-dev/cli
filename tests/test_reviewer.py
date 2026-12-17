@@ -49,25 +49,33 @@ def test_the_reviewer_reads_and_changes_nothing(tmp_path):
     world.run("reviewer")
 
     assert world.reviewer_was() == ["allowed", "refused", "refused"]
-    assert world.reviewer_was_given() == ["Read"]
+    assert world.reviewer_was_given() == ["Read", "hand_in", "list_files", "search_files"]
 
 
 def test_a_heads_up_says_where_its_source_is_and_leaves_the_code_behind(tmp_path):
     world = a_reviewer(tmp_path)
-    world.reviewer_leaves("No check takes the money twice.", reason="A shopper could pay twice.",
-                          code="engine/pay.txt", quote="takes the money\nshuts the till")
+    world.reviewer_leaves(
+        "No check takes the money twice.",
+        reason="A shopper could pay twice.",
+        code="engine/pay.txt",
+        quote="takes the money\nshuts the till",
+    )
 
     world.run("reviewer")
 
     assert world.answer()["heads_ups"] == [
-        {"heads_up": "No check takes the money twice.", "reason": "A shopper could pay twice.",
-         "source": {"kind": "code", "path": "engine/pay.txt", "line": 2}}]
+        {
+            "heads_up": "No check takes the money twice.",
+            "reason": "A shopper could pay twice.",
+            "source": {"kind": "code", "path": "engine/pay.txt", "line": 2},
+        }
+    ]
 
 
 def test_no_part_of_the_answer_holds_the_code(tmp_path):
     world = a_reviewer(tmp_path)
     world.reviewer_leaves("No check does this twice.", code="engine/pay.txt", quote="takes the money")
-    world.claude_closes_with('{"heads_ups": [{"quote": "takes the money"}]}')
+    world.model_closes_with('{"heads_ups": [{"quote": "takes the money"}]}')
 
     world.run("reviewer")
 
@@ -82,8 +90,10 @@ def test_a_heads_up_can_quote_a_scenario_or_a_play(tmp_path):
 
     world.run("reviewer")
 
-    assert world.sources() == [{"kind": "scenario", "name": "Pay by invoice"},
-                               {"kind": "play", "name": "Name each check for its scenario."}]
+    assert world.sources() == [
+        {"kind": "scenario", "name": "Pay by invoice"},
+        {"kind": "play", "name": "Name each check for its scenario."},
+    ]
 
 
 def test_a_quote_that_does_not_check_out_is_dropped(tmp_path):
@@ -116,6 +126,8 @@ def test_the_first_five_heads_ups_that_check_out_are_kept(tmp_path):
 
 def test_a_review_with_nothing_to_say_finishes(tmp_path):
     world = a_reviewer(tmp_path)
+
+    world.reviewer_finds_nothing()
 
     world.run("reviewer")
 
@@ -183,13 +195,14 @@ def test_the_reviewer_may_hand_in_its_heads_ups_and_the_builder_has_no_form(tmp_
     (tmp_path / "two").mkdir()
     reviewer, builder = a_reviewer(tmp_path / "one"), SpecialistWorld(tmp_path / "two")
     builder.builder_job()
-    reviewer.reviewer_will_try("StructuredOutput", {})
-    builder.builder_will_try("StructuredOutput", {})
+    reviewer.reviewer_leaves("No check takes the money twice.", code="engine/pay.txt", quote="takes the money")
+    builder.builder_will_try("hand_in", {"heads_ups": []})
 
     reviewer.run("reviewer")
     builder.run("builder")
 
-    assert (reviewer.reviewer_was(), builder.builder_was()) == (["allowed"], ["refused"])
+    assert reviewer.heads_ups() == ["No check takes the money twice."]
+    assert builder.said("builder was refused: hand_in")
 
 
 def test_the_answer_says_which_commit_was_reviewed(tmp_path):
@@ -199,3 +212,23 @@ def test_the_answer_says_which_commit_was_reviewed(tmp_path):
     world.run("reviewer")
 
     assert world.answer()["at"] == SHA
+
+
+def test_a_review_that_is_never_handed_in_did_not_finish(tmp_path):
+    world = a_reviewer(tmp_path)
+    world.model_closes_with("It all looks fine.")
+
+    world.run("reviewer")
+
+    assert world.answer()["outcome"] == "stopped: no answer was handed in"
+
+
+def test_a_reviewer_that_forgets_to_hand_in_is_reminded_once(tmp_path):
+    world = a_reviewer(tmp_path)
+    world.reviewer_leaves("No check takes the money twice.", code="engine/pay.txt", quote="takes the money")
+    world.reviewer_hands_in_only_when_reminded()
+
+    world.run("reviewer")
+
+    assert world.heads_ups() == ["No check takes the money twice."]
+    assert "hand_in" in world.told_after_each_try()[0]

@@ -24,7 +24,7 @@ def test_the_tester_edits_the_folder_it_is_started_in(tmp_path):
 
     world.run("tester")
 
-    assert world.tester_worked_in_the_folder()
+    assert world.holds("checks/pay_by_card_check.txt") == "x"
     assert world.tester_was() == ["allowed"]
 
 
@@ -59,16 +59,6 @@ def test_a_job_for_another_capability_starts_no_run(tmp_path):
     assert world.tester_worked_on() == []
 
 
-def test_no_run_starts_without_an_api_key(tmp_path):
-    world = SpecialistWorld(tmp_path)
-
-    world.run("tester", env={})
-
-    assert world.code == 2
-    assert world.said("ANTHROPIC_API_KEY")
-    assert world.tester_worked_on() == []
-
-
 def test_the_tester_runs_nothing(tmp_path):
     world = SpecialistWorld(tmp_path)
     world.tester_will_try("Bash", {"command": "true"})
@@ -99,7 +89,7 @@ def test_the_tester_reads_and_writes_files_and_nothing_else(tmp_path):
     world.run("tester")
 
     assert world.tester_was() == ["refused", "refused", "refused", "refused"]
-    assert world.tester_was_given() == ["Edit", "Read", "Write"]
+    assert world.tester_was_given() == ["Edit", "Read", "Write", "list_files", "search_files"]
 
 
 def test_the_tester_reads_its_folder_by_full_path(tmp_path):
@@ -115,18 +105,18 @@ def test_the_tester_reads_its_folder_by_full_path(tmp_path):
 def test_the_tester_can_list_its_folder_without_a_shell(tmp_path):
     world = SpecialistWorld(tmp_path)
     world.folder_with({"checks/pay_check.txt": "pays by card"})
-    world.tester_will_try("mcp__files__list_files", {})
-    world.tester_will_try("mcp__files__search_files", {"pattern": "card"})
+    world.tester_will_try("list_files", {"folder": "."})
+    world.tester_will_try("search_files", {"pattern": "card", "folder": "."})
 
     world.run("tester")
 
-    assert world.tester_could_list() == ["checks/pay_check.txt"]
+    assert world.told_after_each_try() == ["checks/pay_check.txt", "checks/pay_check.txt:1: pays by card"]
     assert world.tester_was() == ["allowed", "allowed"]
 
 
 def test_a_run_answers_with_its_outcome_model_and_cost(tmp_path):
     world = SpecialistWorld(tmp_path)
-    world.claude_serves("claude-fable-5-2", cost_usd=0.37)
+    world.model_serves("claude-fable-5-2", tokens_in=10_000, tokens_out=1_000)
 
     world.run("tester")
 
@@ -134,8 +124,9 @@ def test_a_run_answers_with_its_outcome_model_and_cost(tmp_path):
     assert answer["capability"] == "tester"
     assert answer["outcome"] == "finished"
     assert answer["model"] == "claude-fable-5-2"
-    assert answer["cost_usd"] == 0.37
-    assert answer["sdk"]
+    assert answer["cost_usd"] == 0.12
+    assert answer["tokens"] == {"in": 10_000, "out": 1_000}
+    assert answer["specialist"]
 
 
 def test_a_run_shows_each_thing_the_tester_does(tmp_path):
@@ -152,7 +143,7 @@ def test_a_run_shows_each_thing_the_tester_does(tmp_path):
 
 def test_the_testers_closing_words_are_in_the_answer(tmp_path):
     world = SpecialistWorld(tmp_path)
-    world.claude_closes_with("This scenario can't be tested from what is here.")
+    world.model_closes_with("This scenario can't be tested from what is here.")
 
     world.run("tester")
 
@@ -164,4 +155,4 @@ def test_the_tester_answers_in_words_not_in_a_form(tmp_path):
 
     world.run("tester")
 
-    assert world.tester_was_asked_for_words()
+    assert "hand_in" not in world.tester_was_given()

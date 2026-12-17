@@ -1,8 +1,7 @@
 """Mainline story E69F117C, the plugin works a story through its specialists.
 A builder's job can name a single file, such as the one that loads the rest.
-Claude's own edit tool puts a new file beside the one it changes, and the
-folder around a single file is read-only, so the specialist has a tool of its
-own that changes the file where it is."""
+The folder around a single file is read-only, so a file is always changed
+where it is, with nothing put beside it."""
 
 import pytest
 from dsl import FilesWorld, SpecialistWorld
@@ -12,7 +11,6 @@ from dsl import FilesWorld, SpecialistWorld
 def world(tmp_path):
     world = FilesWorld(tmp_path)
     world.folder_with({"shop.txt": "load till\nload bell\n", "notes.txt": "load till\n"})
-    world.may_change("shop.txt")
     yield world
     world.unlock_the_folder()
 
@@ -26,14 +24,22 @@ def test_a_single_file_is_changed_in_a_folder_that_is_locked(world):
     assert world.holds("shop.txt") == "load till\nload bell\nload cards\n"
 
 
-@pytest.mark.parametrize("path", ["notes.txt", "../shop.txt", "", "missing.txt"])
-def test_no_other_file_is_changed(world, path):
+def test_a_single_file_is_replaced_in_a_folder_that_is_locked(world):
+    world.lock_the_folder()
+
+    world.write("shop.txt", "load cards\n")
+
+    assert not world.refused
+    assert world.holds("shop.txt") == "load cards\n"
+
+
+@pytest.mark.parametrize("path", ["../shop.txt", "", "missing.txt"])
+def test_nothing_outside_the_folder_is_changed(world, path):
     world.beside_it({"shop.txt": "load till\n"})
 
     world.edit(path, "load till", "load nothing")
 
     assert world.refused
-    assert world.holds("notes.txt") == "load till\n"
     assert world.holds("../shop.txt") == "load till\n"
 
 
@@ -54,60 +60,42 @@ def test_line_endings_stay_as_they_were(world):
     assert world.holds("shop.txt") == "load till\r\nload cards\r\n"
 
 
-def test_a_job_with_no_single_file_has_no_such_tool(world):
-    world.may_change()
-
-    assert world.tools() == ["list_files", "search_files"]
-
-
 def a_builder(tmp_path, may_edit):
     world = SpecialistWorld(tmp_path)
-    world.folder_with({"checks/pay_check.txt": "pays by card", "engine/pay.txt": "takes the money",
-                       "shop.txt": "load till", "notes.txt": "about the shop"})
+    world.folder_with(
+        {
+            "checks/pay_check.txt": "pays by card",
+            "engine/pay.txt": "takes the money",
+            "shop.txt": "load till",
+            "notes.txt": "about the shop",
+        }
+    )
     world.builder_job(may_edit=may_edit)
     return world
 
 
-EDIT = "mcp__files__edit_file"
+def edit(path):
+    return "Edit", {"file_path": path, "old_string": "load till", "new_string": "load cards"}
 
 
-def test_the_builder_uses_it_on_the_file_its_job_names_and_no_other(tmp_path):
+def test_the_builder_changes_the_file_its_job_names_and_no_other(tmp_path):
     world = a_builder(tmp_path, may_edit=["engine", "shop.txt"])
     for path in ("shop.txt", "notes.txt", "checks/pay_check.txt", "../shop.txt"):
-        world.builder_will_try(EDIT, {"path": path, "old_text": "a", "new_text": "b"})
+        world.builder_will_try(*edit(path))
 
     world.run("builder")
 
     assert world.builder_was() == ["allowed", "refused", "refused", "refused"]
+    assert world.holds("shop.txt") == "load cards"
 
 
-def test_the_builder_is_sent_to_it_when_its_usual_tool_would_fail(tmp_path):
-    world = a_builder(tmp_path, may_edit=["engine", "shop.txt"])
-    world.builder_will_try("Edit", {"file_path": "shop.txt"})
-    world.builder_will_try("Write", {"file_path": "shop.txt", "content": "x"})
-    world.builder_will_try("Edit", {"file_path": "engine/pay.txt"})
-
-    world.run("builder")
-
-    assert world.builder_was() == ["refused", "refused", "allowed"]
-    assert all("edit_file" in why for why in world.builder_was_told_why())
-
-
-def test_a_builder_whose_job_names_only_folders_does_not_have_it(tmp_path):
-    world = a_builder(tmp_path, may_edit=["engine"])
-    world.builder_will_try(EDIT, {"path": "engine/pay.txt", "old_text": "a", "new_text": "b"})
-
-    world.run("builder")
-
-    assert world.builder_was() == ["refused"]
-
-
-def test_a_refactorer_that_only_suggests_does_not_have_it(tmp_path):
+def test_a_refactorer_that_only_suggests_changes_nothing(tmp_path):
     world = a_builder(tmp_path, may_edit=["engine"])
     world.refactorer_job(may_edit=["engine", "shop.txt"])
     world.diff("+takes the money")
-    world.refactorer_will_try(EDIT, {"path": "shop.txt", "old_text": "a", "new_text": "b"})
+    world.refactorer_will_try(*edit("shop.txt"))
 
     world.run("refactorer")
 
     assert world.refactorer_was() == ["refused"]
+    assert world.holds("shop.txt") == "load till"

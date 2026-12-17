@@ -22,6 +22,8 @@ import json
 import os
 import re
 
+from mainline_cli.providers import PROVIDERS
+
 FIELDS = ("capability", "image", "story", "expected", "model", "plays", "may_read", "may_not_read", "may_edit")
 # A tester or a builder works on one scenario. A reviewer reads a whole story,
 # and so does a refactorer to suggest. What it then does is one pick.
@@ -51,6 +53,7 @@ class Job:
     scenarios: tuple = ()
     commits: tuple = ()
     step: str | None = None  # a refactorer's: suggest or do
+    provider: str = "anthropic"  # who serves the model; a job made before jobs said so is Anthropic's
     signature: object = None  # Mainline's, once it signs jobs; the launcher will check it
 
     @classmethod
@@ -64,7 +67,13 @@ class Job:
         missing = [field for field in wanted if field not in given]
         if missing:
             raise NotAJob(f"{path} is not a whole job: it has no {', '.join(missing)}.")
-        return cls(**{field: given[field] for field in wanted}, signature=given.get("signature"))
+        provider = given.get("provider") or cls.provider
+        if provider not in PROVIDERS:
+            raise NotAJob(
+                f"{path} is for the provider {provider!r}. A specialist runs on {', '.join(PROVIDERS)}. "
+                "If Mainline offers it, the specialist's image is out of date."
+            )
+        return cls(**{field: given[field] for field in wanted}, signature=given.get("signature"), provider=provider)
 
     def may_change(self, path):
         return self.step != "suggest" and self.is_editable(path)
@@ -82,14 +91,18 @@ class Job:
         doesn't track there, a folder ending in a slash: it may hold secrets,
         and what a specialist reads goes to the model."""
         if not any(os.path.exists(os.path.join(seen_at, path)) for path in self.may_read):
-            raise NotAJob(f"None of the job's paths ({', '.join(self.may_read)}) is in the checkout at {checkout}, "
-                          "as Docker sees it. Is the checkout in a folder Docker may mount?")
+            raise NotAJob(
+                f"None of the job's paths ({', '.join(self.may_read)}) is in the checkout at {checkout}, "
+                "as Docker sees it. Is the checkout in a folder Docker may mount?"
+            )
         arguments = []
         for path in self.may_read:
             if os.path.exists(os.path.join(seen_at, path)):
                 if _inside_any(path, untracked):
-                    raise NotAJob(f"Git tracks nothing in {path}, so the {self.capability} would see nothing there. "
-                                  "Add it to git first.")
+                    raise NotAJob(
+                        f"Git tracks nothing in {path}, so the {self.capability} would see nothing there. "
+                        "Add it to git first."
+                    )
                 readonly = () if self.may_change(path) else ("readonly",)
                 arguments += _mount("type=bind", f"source={checkout}/{path}", f"target={WORK}/{path}", *readonly)
         for path in self.may_not_read:
@@ -165,8 +178,11 @@ def mounts(argv, untracked, say):
     parse.add_argument("job")
     parse.add_argument("--checkout", required=True, help="the repository's path on the developer's machine")
     parse.add_argument("--seen-at", required=True, help="where this program can see that repository")
-    parse.add_argument("--hide-untracked", action="store_true",
-                       help="hide the paths on standard input, each ending in a NUL, as `git ls-files -z` lists them")
+    parse.add_argument(
+        "--hide-untracked",
+        action="store_true",
+        help="hide the paths on standard input, each ending in a NUL, as `git ls-files -z` lists them",
+    )
     args = parse.parse_args(argv)
     if not args.hide_untracked:
         say("This launcher doesn't say which files git tracks, so the others can't be hidden. Update the launcher.")

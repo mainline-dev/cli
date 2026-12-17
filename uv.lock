@@ -438,7 +438,9 @@ wheels = [
 name = "mainline-cli"
 version = "0.1.0"
 source = { editable = "." }
-dependencies = [
+
+[package.optional-dependencies]
+runner = [
     { name = "claude-agent-sdk" },
     { name = "keyring" },
     { name = "mcp" },
@@ -446,6 +448,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "mainline-cli", extra = ["runner"] },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
@@ -453,13 +456,15 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "claude-agent-sdk", specifier = ">=0.2.190" },
-    { name = "keyring", specifier = ">=25.7.0" },
-    { name = "mcp", specifier = ">=2.3.0" },
+    { name = "claude-agent-sdk", marker = "extra == 'runner'", specifier = ">=0.2.190" },
+    { name = "keyring", marker = "extra == 'runner'", specifier = ">=25.7.0" },
+    { name = "mcp", marker = "extra == 'runner'", specifier = ">=2.3.0" },
 ]
+provides-extras = ["runner"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "mainline-cli", extras = ["runner"] },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-asyncio", specifier = ">=1.5.0" },
     { name = "ruff", specifier = ">=0.17.6" },

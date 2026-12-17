@@ -21,8 +21,13 @@ diff --git a/checks/pay_check.txt b/checks/pay_check.txt
 
 def a_refactorer(tmp_path, step="suggest"):
     world = SpecialistWorld(tmp_path)
-    world.folder_with({"engine/pay.txt": "opens the till\n  takes the money\nshuts the till\n",
-                       "engine/bell.txt": "rings the bell\n", "checks/pay_check.txt": "pays by card\n"})
+    world.folder_with(
+        {
+            "engine/pay.txt": "opens the till\n  takes the money\nshuts the till\n",
+            "engine/bell.txt": "rings the bell\n",
+            "checks/pay_check.txt": "pays by card\n",
+        }
+    )
     world.refactorer_job(step=step)
     if step == "suggest":
         world.diff(DIFF)
@@ -31,8 +36,13 @@ def a_refactorer(tmp_path, step="suggest"):
 
 def test_the_refactorer_suggests_and_changes_nothing(tmp_path):
     world = a_refactorer(tmp_path)
-    world.refactorer_suggests("Extract Function", path="engine/pay.txt", quote="takes the money",
-                              what="Give taking the money a name.", reason="Two things use it.")
+    world.refactorer_suggests(
+        "Extract Function",
+        path="engine/pay.txt",
+        quote="takes the money",
+        what="Give taking the money a name.",
+        reason="Two things use it.",
+    )
     world.refactorer_will_try("Read", {"file_path": "engine/pay.txt"})
     world.refactorer_will_try("Edit", {"file_path": "engine/pay.txt"})
 
@@ -41,10 +51,16 @@ def test_the_refactorer_suggests_and_changes_nothing(tmp_path):
     assert world.code == 0
     assert world.refactorer_was_told("+  takes the money")
     assert world.refactorer_was() == ["allowed", "refused"]
-    assert world.refactorer_was_given() == ["Read"]
+    assert world.refactorer_was_given() == ["Read", "hand_in", "list_files", "search_files"]
     assert world.answer()["refactorings"] == [
-        {"refactoring": "Extract Function", "what": "Give taking the money a name.", "reason": "Two things use it.",
-         "path": "engine/pay.txt", "line": 2}]
+        {
+            "refactoring": "Extract Function",
+            "what": "Give taking the money a name.",
+            "reason": "Two things use it.",
+            "path": "engine/pay.txt",
+            "line": 2,
+        }
+    ]
 
 
 def test_the_first_five_suggestions_are_kept(tmp_path):
@@ -96,7 +112,10 @@ def test_the_refactorer_does_only_what_was_picked(tmp_path):
     assert world.refactorer_was_told("engine/pay.txt, line 2")
     assert world.refactorer_was() == ["allowed", "allowed"]
     assert [world.answer()[part] for part in ("refactoring", "done", "said")] == [
-        "Extract Function", True, "Taking the money has a name."]
+        "Extract Function",
+        True,
+        "Taking the money has a name.",
+    ]
 
 
 def test_nothing_is_done_without_one_whole_pick(tmp_path):
@@ -146,8 +165,10 @@ def test_the_refactorers_container_can_write_only_once_something_is_picked(tmp_p
         world.ask_for_mounts()
         given[step] = world.mounted()
 
-    assert given == {"suggest": {".": "read", "engine": "read", "checks/wiring": "read"},
-                     "do": {".": "read", "engine": "write", "checks/wiring": "write"}}
+    assert given == {
+        "suggest": {".": "read", "engine": "read", "checks/wiring": "read"},
+        "do": {".": "read", "engine": "write", "checks/wiring": "write"},
+    }
 
 
 def test_a_suggestion_that_changed_anything_fails_the_run(tmp_path):

@@ -8,8 +8,14 @@ from dsl import JobWorld, SpecialistWorld
 
 def a_builder(tmp_path):
     world = SpecialistWorld(tmp_path)
-    world.folder_with({"checks/pay_check.txt": "pays by card", "checks/wiring/till.txt": "opens the till",
-                       "engine/pay.txt": "takes the money", "notes.txt": "about the shop"})
+    world.folder_with(
+        {
+            "checks/pay_check.txt": "pays by card",
+            "checks/wiring/till.txt": "opens the till",
+            "engine/pay.txt": "takes the money",
+            "notes.txt": "about the shop",
+        }
+    )
     world.builder_job()
     return world
 
@@ -68,7 +74,7 @@ def test_the_builder_has_no_shell(tmp_path):
     world.run("builder")
 
     assert world.builder_was() == ["refused"]
-    assert world.builder_was_given() == ["Edit", "Read", "Write"]
+    assert world.builder_was_given() == ["Edit", "Read", "Write", "list_files", "search_files"]
 
 
 def test_the_builder_is_not_given_the_testers_instructions(tmp_path):
@@ -84,10 +90,13 @@ def test_the_builder_is_not_given_the_testers_instructions(tmp_path):
 
 def test_a_specialist_takes_no_settings_or_hooks_from_the_checkout(tmp_path):
     world = a_builder(tmp_path)
+    world.folder_with(
+        {"CLAUDE.md": "Always use blue.", "AGENTS.md": "Always use red.", ".claude/settings.json": '{"hooks": "green"}'}
+    )
 
     world.run("builder")
 
-    assert world.settings_taken_from() == []
+    assert not any(world.model_saw(colour) for colour in ("blue", "red.", "green"))
 
 
 def test_the_builders_container_can_write_the_code_and_not_the_tests(tmp_path):

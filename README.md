@@ -5,7 +5,7 @@ Runs a story handed to a coding agent in Mainline on your own machine, one scena
 ## Install
 
 ```
-pip install mainline-cli
+pip install "mainline-cli[runner]"
 ```
 
 ## Set up a repository
