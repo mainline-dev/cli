@@ -23,8 +23,9 @@ import os
 import sys
 import time
 
-from mainline_cli import job, refactor, review
+from mainline_cli import instructions, job, providers, refactor, review
 from mainline_cli.guards import Layout
+from mainline_cli.loop import Agent
 from mainline_cli.scenarios import Scenario
 
 LINTED = """You have already written this scenario's test, on an earlier run. The linter refuses it. Find it, put right \
@@ -51,7 +52,17 @@ def takes_a_note(given):
     return given.capability == "builder" or given.step == "do"
 
 
-def main(argv=None, env=None, cwd=None, say=print, claude=None, changed=None, diff=None, untracked=None):
+def main(
+    argv=None,
+    env=None,
+    cwd=None,
+    say=print,
+    post=providers.post,
+    sleep=time.sleep,
+    changed=None,
+    diff=None,
+    untracked=None,
+):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["mounts"]:
         return job.mounts(argv[1:], (lambda: sys.stdin.read() if untracked is None else untracked), say)
@@ -61,13 +72,17 @@ def main(argv=None, env=None, cwd=None, say=print, claude=None, changed=None, di
         return job.check(argv[1:], (sys.stdin.read() if changed is None else changed), say)
     args = parser().parse_args(argv)
     env = os.environ if env is None else env
-    if not env.get("ANTHROPIC_API_KEY"):
-        say("Set ANTHROPIC_API_KEY in the environment first. The specialist reads it from there and nowhere else.")
-        return 2
     try:
         given = job.Job.read(args.job)
     except job.NotAJob as refusal:
         say(str(refusal))
+        return 2
+    provider = providers.PROVIDERS[given.provider]
+    if not env.get(provider.key):
+        say(
+            f"This {given.capability} runs on {provider.name}, and {provider.key} is not set. The specialist reads the "
+            "key from there and nowhere else."
+        )
         return 2
     if given.capability != args.capability:
         say(f"This job is for the {given.capability}, and the {args.capability} was asked to do it.")
@@ -86,22 +101,26 @@ def main(argv=None, env=None, cwd=None, say=print, claude=None, changed=None, di
         say(f"The note can't be read: {error}")
         return 2
     folder = os.getcwd() if cwd is None else cwd
+
+    def converse(told, tools):
+        return provider.speaks(provider, env[provider.key], given.model, told, tools, send=post, sleep=sleep)
+
     if given.step == "do":
         try:
             pick = refactor.read_pick(note)
         except refactor.NotAPick as refusal:
             say(str(refusal))
             return 2
-        answer = run_pick(given, folder, say, claude, pick)
+        answer = run_pick(given, folder, say, converse, pick)
     elif given.commits:
         diff = sys.stdin.read() if diff is None else diff
         if not diff.strip():
             say(f"There is no diff for the {given.capability} to read.")
             return 2
         read_story = run_review if given.capability == "reviewer" else run_suggest
-        answer = {**read_story(given, folder, say, claude, diff), "at": args.at}
+        answer = {**read_story(given, folder, say, converse, diff), "at": args.at}
     else:
-        answer = run(given, folder, say, claude, note)
+        answer = run(given, folder, say, converse, note)
     say(json.dumps(answer))
     return 0
 
@@ -111,73 +130,101 @@ def _read(path):
         return file.read()
 
 
-def run(given, folder, say, claude=None, note=None):
+def run(given, folder, say, converse, note=None):
     """One tester or builder run on one job, and its answer."""
-    from mainline_cli.agents import BLIND_TESTER, FILE_TOOLS, SPECIALIST_BUILDER
+    agent, seconds = _work(
+        given,
+        folder,
+        say,
+        converse,
+        {"tester": instructions.BLIND_TESTER, "builder": instructions.SPECIALIST_BUILDER}[given.capability],
+        instructions.question(
+            given.story,
+            Scenario(given.scenario["name"], given.scenario["text"]),
+            brief={
+                "tester_may_edit": list(given.may_edit),
+                "existing_tests_stay": True,
+                "plays": list(given.plays),
+                "note": note,
+            },
+        ),
+    )
+    return {**_answer(given, agent, seconds), "scenario": given.scenario["name"], "said": agent.said}
 
-    agent = _agent(given, folder, say, claude, tools=FILE_TOOLS,
-                   prompt={"tester": BLIND_TESTER, "builder": SPECIALIST_BUILDER}[given.capability])
-    started = time.monotonic()
-    ran = agent.work_on(given.story, Scenario(given.scenario["name"], given.scenario["text"]), None,
-                        brief={"tester_may_edit": list(given.may_edit), "existing_tests_stay": True,
-                               "plays": list(given.plays), "note": note})
-    return {**_answer(given, agent, ran, started), "scenario": given.scenario["name"], "said": agent.said}
 
-
-def run_review(given, folder, say, claude, diff):
+def run_review(given, folder, say, converse, diff):
     """One reviewer run on one story, and its answer: the heads-ups whose
     quotes check out, without the quotes. Its own last words are left out,
-    because they are the whole form, quotes and all."""
-    from mainline_cli.agents import READ_TOOLS
+    because they can hold the code it quotes."""
+    agent, seconds = _work(
+        given,
+        folder,
+        say,
+        converse,
+        review.INSTRUCTIONS,
+        review.question(given, diff),
+        may_write=False,
+        form=review.FORM,
+    )
+    kept, dropped = review.checked((agent.handed_in or {}).get("heads_ups", []), given, folder)
+    return {**_answer(given, agent, seconds), "heads_ups": kept, "dropped": dropped}
 
-    agent = _agent(given, folder, say, claude, tools=READ_TOOLS, prompt=review.INSTRUCTIONS, form=review.FORM)
-    started = time.monotonic()
-    ran = agent.ask(given.story, review.question(given, diff))
-    kept, dropped = review.checked(agent.handed_in.get("heads_ups", []), given, folder)
-    return {**_answer(given, agent, ran, started), "heads_ups": kept, "dropped": dropped}
 
-
-def run_suggest(given, folder, say, claude, diff):
+def run_suggest(given, folder, say, converse, diff):
     """One refactorer run that suggests, and its answer: the refactorings
     whose quotes check out, without the quotes."""
-    from mainline_cli.agents import READ_TOOLS
+    agent, seconds = _work(
+        given,
+        folder,
+        say,
+        converse,
+        refactor.SUGGEST,
+        refactor.suggest_question(given, diff),
+        may_write=False,
+        form=refactor.SUGGESTIONS,
+    )
+    kept, dropped = refactor.checked((agent.handed_in or {}).get("refactorings", []), given, diff, folder)
+    return {**_answer(given, agent, seconds), "refactorings": kept, "dropped": dropped}
 
-    agent = _agent(given, folder, say, claude, tools=READ_TOOLS, prompt=refactor.SUGGEST, form=refactor.SUGGESTIONS)
-    started = time.monotonic()
-    ran = agent.ask(given.story, refactor.suggest_question(given, diff))
-    kept, dropped = refactor.checked(agent.handed_in.get("refactorings", []), given, diff, folder)
-    return {**_answer(given, agent, ran, started), "refactorings": kept, "dropped": dropped}
 
-
-def run_pick(given, folder, say, claude, pick):
+def run_pick(given, folder, say, converse, pick):
     """One refactorer run that makes the refactoring a developer picked, and
     its answer. A run that hands nothing in has not done it."""
-    from mainline_cli.agents import FILE_TOOLS
+    agent, seconds = _work(
+        given, folder, say, converse, refactor.DO, refactor.do_question(given, pick), form=refactor.FINISHED
+    )
+    handed_in = agent.handed_in or {}
+    return {
+        **_answer(given, agent, seconds),
+        "refactoring": pick["refactoring"],
+        "done": handed_in.get("done") is True,
+        "said": handed_in.get("said", ""),
+    }
 
-    agent = _agent(given, folder, say, claude, tools=FILE_TOOLS, prompt=refactor.DO, form=refactor.FINISHED)
+
+def _work(given, folder, say, converse, told, question, may_write=True, form=None):
+    """The agent once it has done its work, and how many seconds that took."""
+    layout = Layout(root=folder, may_edit=tuple(given.may_edit) if may_write else ())
+    agent = Agent(given.capability, layout, told, converse, say, may_write=may_write, form=form)
     started = time.monotonic()
-    ran = agent.ask(given.story, refactor.do_question(given, pick))
-    return {**_answer(given, agent, ran, started), "refactoring": pick["refactoring"],
-            "done": agent.handed_in.get("done") is True, "said": agent.handed_in.get("said", "")}
+    agent.ask(question)
+    return agent, round(time.monotonic() - started)
 
 
-def _agent(given, folder, say, claude, **more):
-    from mainline_cli.agents import ClaudeAgent
-
-    may_edit = () if given.step == "suggest" else tuple(given.may_edit)
-    return ClaudeAgent(given.capability, Layout(root=folder, may_edit=may_edit), model=given.model,
-                       commands={}, say=say, client=claude,
-                       record=lambda story, what, details: say(f"  {given.capability} was {what}: " + " ".join(
-                           str(value) for key, value in details.items() if key != "role")), **more)
-
-
-def _answer(given, agent, ran, started):
-    return {"capability": given.capability, "story": given.story.get("short_id"),
-            "outcome": agent.outcome,
-            "model": ran["model"], "cost_usd": ran["cost_usd"],
-            "seconds": round(time.monotonic() - started),
-            "specialist": importlib.metadata.version("mainline-cli"),
-            "sdk": importlib.metadata.version("claude-agent-sdk")}
+def _answer(given, agent, seconds):
+    """A cost is given only when it is known: left out, nobody reads it as
+    nothing."""
+    return {
+        "capability": given.capability,
+        "story": given.story.get("short_id"),
+        "outcome": agent.outcome,
+        "provider": given.provider,
+        "model": agent.model or given.model,
+        **({} if agent.cost_usd is None else {"cost_usd": round(agent.cost_usd, 6)}),
+        "tokens": {"in": agent.tokens[0], "out": agent.tokens[1]},
+        "seconds": seconds,
+        "specialist": importlib.metadata.version("mainline-cli"),
+    }
 
 
 if __name__ == "__main__":

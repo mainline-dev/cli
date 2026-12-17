@@ -7,7 +7,12 @@ authors = [
     { name = "Nat Young", email = "1880813+natyoung@users.noreply.github.com" }
 ]
 requires-python = ">=3.11"
-dependencies = [
+# A specialist needs nothing but Python's own library, so its image holds no
+# agent SDK. Only the runner, the `mainline` command, needs these.
+dependencies = []
+
+[project.optional-dependencies]
+runner = [
     "claude-agent-sdk>=0.2.190",
     "keyring>=25.7.0",
     "mcp>=2.3.0",
@@ -23,6 +28,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "mainline-cli[runner]",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.6",

@@ -38,36 +38,45 @@ is worth a person's time, leave no heads-ups.
 
 You change nothing and run nothing."""
 
-FORM = {"type": "json_schema", "schema": {
+FORM = {
     "type": "object",
-    "properties": {"heads_ups": {
-        "description": f"At most {MOST}, most important first",
-        "type": "array",
-        "items": {"type": "object", "properties": {
-            "heads_up": {"type": "string"}, "reason": {"type": "string"},
-            "source": {"type": "string", "enum": ["code", "scenario", "play"]},
-            "where": {"type": "string"}, "quote": {"type": "string"}},
-            "required": ["heads_up", "reason", "source", "where", "quote"]},
-    }},
+    "properties": {
+        "heads_ups": {
+            "description": f"At most {MOST}, most important first",
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "heads_up": {"type": "string"},
+                    "reason": {"type": "string"},
+                    "source": {"type": "string", "enum": ["code", "scenario", "play"]},
+                    "where": {"type": "string"},
+                    "quote": {"type": "string"},
+                },
+                "required": ["heads_up", "reason", "source", "where", "quote"],
+            },
+        }
+    },
     "required": ["heads_ups"],
-}}
+}
 
 
 def question(given, diff):
     """What the reviewer is asked about one job."""
     scenarios = "\n\n".join(scenario["text"] for scenario in given.scenarios)
     plays = "".join(f"- {play}\n" for play in given.plays)
-    return (f"Story: {given.story['title']}\n\nIts scenarios:\n\n{scenarios}\n\n"
-            + (f"The team's plays:\n\n{plays}\n" if plays else "")
-            + f"The diff, one commit after another:\n\n{diff}\n")
+    return (
+        f"Story: {given.story['title']}\n\nIts scenarios:\n\n{scenarios}\n\n"
+        + (f"The team's plays:\n\n{plays}\n" if plays else "")
+        + f"The diff, one commit after another:\n\n{diff}\n"
+    )
 
 
 def checked(left, given, folder):
     """The heads-ups whose quotes check out, and how many were dropped
     because theirs don't. Only the first few are kept."""
     found = [(one, _source(one, given, folder)) for one in left]
-    kept = [{"heads_up": one["heads_up"], "reason": one["reason"], "source": source}
-            for one, source in found if source]
+    kept = [{"heads_up": one["heads_up"], "reason": one["reason"], "source": source} for one, source in found if source]
     return kept[:MOST], len(left) - len(kept)
 
 
@@ -79,5 +88,7 @@ def _source(one, given, folder):
         return line and {"kind": "code", "path": os.path.normpath(where), "line": line}
     if one["source"] == "scenario":
         named = [scenario for scenario in given.scenarios if scenario["name"] == where]
-        return {"kind": "scenario", "name": where} if any(quotes.line_of(quote, each["text"]) for each in named) else None
+        return (
+            {"kind": "scenario", "name": where} if any(quotes.line_of(quote, each["text"]) for each in named) else None
+        )
     return next(({"kind": "play", "name": play} for play in given.plays if quotes.line_of(quote, play)), None)

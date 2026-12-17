@@ -2,9 +2,8 @@
 agents and a fake repository, each standing in for something outside the
 runner, and the tests read only what the world says happened."""
 
-import asyncio
-
 from claude_agent_sdk import PermissionResultDeny
+from stand_in import KEYS, StandIn
 
 from mainline_cli.guards import Layout, ToolGuard
 from mainline_cli.runner import Runner
@@ -188,9 +187,10 @@ class World:
 
     def _try(self, role, tool_name, tool_input):
         story_id = self.mainline.waiting[0]["id"] if self.mainline.waiting else STORY_ID
-        guard = ToolGuard(role, Layout.default("/repo"), record=lambda what, details: self.mainline.record(story_id, what, details))
-        decision = asyncio.run(guard.can_use_tool(tool_name, tool_input, None))
-        return "refused" if isinstance(decision, PermissionResultDeny) else "allowed"
+        guard = ToolGuard(
+            role, Layout.default("/repo"), record=lambda what, details: self.mainline.record(story_id, what, details)
+        )
+        return "allowed" if guard.check(tool_name, tool_input) is None else "refused"
 
     def refusals_recorded(self):
         return [details for what, details in self.mainline.recorded if what == "refused"]
@@ -231,8 +231,9 @@ class World:
         self.mainline.stashed_scenarios.add(scenario_name)
 
     def status(self):
-        return Runner(mainline=self.mainline, tester=self.tester, builder=self.builder, repo=self.repo,
-                      say=self.output.append).status()
+        return Runner(
+            mainline=self.mainline, tester=self.tester, builder=self.builder, repo=self.repo, say=self.output.append
+        ).status()
 
     def in_progress(self):
         return self.repo.current["id"] if self.repo.current else None
@@ -327,19 +328,35 @@ class ScriptedClaude:
 
         self.decisions, self.reasons = [], []
         for number, (tool_name, tool_input) in enumerate(self.script):
-            yield AssistantMessage(content=[ToolUseBlock(id=f"t{number}", name=tool_name, input=tool_input)],
-                                   model=self.model)
+            yield AssistantMessage(
+                content=[ToolUseBlock(id=f"t{number}", name=tool_name, input=tool_input)], model=self.model
+            )
             self.decisions.append(await self._ask(tool_name, tool_input))
         closing = getattr(self, "closing", None)
         if closing is None:
             yield AssistantMessage(content=[TextBlock(text="Done.")], model=self.model)
-        yield ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1,
-                            session_id="s", total_cost_usd=self.cost_usd, structured_output=self.structured,
-                            result=closing)
+        yield ResultMessage(
+            subtype="success",
+            duration_ms=1,
+            duration_api_ms=1,
+            is_error=False,
+            num_turns=1,
+            session_id="s",
+            total_cost_usd=self.cost_usd,
+            structured_output=self.structured,
+            result=closing,
+        )
 
     async def _ask(self, tool_name, tool_input):
-        hook_input = {"hook_event_name": "PreToolUse", "tool_name": tool_name, "tool_input": tool_input,
-                      "tool_use_id": "t", "session_id": "s", "transcript_path": "", "cwd": ""}
+        hook_input = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": tool_name,
+            "tool_input": tool_input,
+            "tool_use_id": "t",
+            "session_id": "s",
+            "transcript_path": "",
+            "cwd": "",
+        }
         for matcher in (self.options.hooks or {}).get("PreToolUse", []):
             for hook in matcher.hooks:
                 answer = await hook(hook_input, "t", {"signal": None})
@@ -363,14 +380,20 @@ class AgentWorld:
         self.prompts = []
         self.claude = ScriptedClaude(list(script), model, cost_usd, self.prompts, structured)
         self.scenario = scenarios_in(feature_file("Shoppers can pay", ["Pay by card"]))[0]
-        self.agent = ClaudeAgent(role, Layout.default("/repo"), model="claude-opus-5-5",
-                                 commands={"scenario": "scripts/scenario_test.sh {scenario}", "suite": "scripts/test.sh"},
-                                 record=lambda story_id, what, details: self.recorded.append((what, details)),
-                                 say=lambda line: None, client=self.claude)
+        self.agent = ClaudeAgent(
+            role,
+            Layout.default("/repo"),
+            model="claude-opus-5-5",
+            commands={"scenario": "scripts/scenario_test.sh {scenario}", "suite": "scripts/test.sh"},
+            record=lambda story_id, what, details: self.recorded.append((what, details)),
+            say=lambda line: None,
+            client=self.claude,
+        )
 
     def run(self, brief=None):
-        return self.agent.work_on({"id": STORY_ID, "title": "Shoppers can pay"}, self.scenario, "Feature: ...",
-                                  brief=brief)
+        return self.agent.work_on(
+            {"id": STORY_ID, "title": "Shoppers can pay"}, self.scenario, "Feature: ...", brief=brief
+        )
 
     def told(self, words):
         return any(words in prompt for prompt in self.prompts)
@@ -420,8 +443,15 @@ class FakeMainlineServer:
 
         @server.tool()
         def get_story(story_id: str) -> str:
-            return json.dumps({"id": story_id, "short_id": story_id[:8].upper(), "title": "Shoppers can pay",
-                               "status": "active", "scenarios": []})
+            return json.dumps(
+                {
+                    "id": story_id,
+                    "short_id": story_id[:8].upper(),
+                    "title": "Shoppers can pay",
+                    "status": "active",
+                    "scenarios": [],
+                }
+            )
 
         @server.tool()
         def get_feature_file(story_id: str) -> str:
@@ -458,52 +488,26 @@ class MainlineWorld:
         return any(words in line for line in self.log)
 
 
-class WatchingClaude(ScriptedClaude):
-    """A scripted Claude that notes, as it is asked to work, every file in
-    the folder it was started in."""
-
-    def __init__(self):
-        super().__init__([], "claude-opus-5-5", 0.0, [])
-        self.folder = None
-        self.files = {}
-        self.listed = None
-
-    async def query(self, prompt):
-        import pathlib
-
-        await super().query(prompt)
-        self.folder = pathlib.Path(self.options.cwd).resolve()
-        # Claude names files by their full, resolved path, as the SDK does.
-        self.script = [(tool, {key: value.replace("{folder}", str(self.folder)) for key, value in asked.items()})
-                       for tool, asked in self.script]
-        self.files = {str(path.relative_to(self.folder)): path.read_text()
-                      for path in self.folder.rglob("*") if path.is_file()}
-        self.listed = await self._list_with_own_tool()
-
-    async def _list_with_own_tool(self):
-        """What the specialist's own list tool answers, or None without one."""
-        from mcp import Client
-
-        own = (self.options.mcp_servers or {}).get("files")
-        if own is None:
-            return None
-        async with Client(own["instance"]) as client:
-            answer = await client.call_tool("list_files", {})
-        return "".join(getattr(block, "text", "") for block in answer.content).splitlines()
-
-
 def a_job(scenario="Pay by card", without=(), **more):
     """A whole job, as Mainline would make it."""
-    job = {"capability": "tester",
-           "image": "mainline/specialist:0.1.0",
-           "story": {"id": STORY_ID, "short_id": "04BE01C9", "title": "Checkout"},
-           "scenario": {"name": scenario,
-                        "text": f"Scenario: {scenario}\n  Given a shopper with a basket\n"
-                                f"  When they {scenario.lower()}\n  Then the order is paid"},
-           "expected": "One new test that fails because the behaviour is missing.",
-           "model": "claude-opus-5-5", "plays": [],
-           "may_read": ["checks"], "may_not_read": [], "may_edit": ["checks"],
-           "signature": None, **more}
+    job = {
+        "capability": "tester",
+        "image": "mainline/specialist:0.1.0",
+        "story": {"id": STORY_ID, "short_id": "04BE01C9", "title": "Checkout"},
+        "scenario": {
+            "name": scenario,
+            "text": f"Scenario: {scenario}\n  Given a shopper with a basket\n"
+            f"  When they {scenario.lower()}\n  Then the order is paid",
+        },
+        "expected": "One new test that fails because the behaviour is missing.",
+        "model": "claude-opus-5-5",
+        "plays": [],
+        "may_read": ["checks"],
+        "may_not_read": [],
+        "may_edit": ["checks"],
+        "signature": None,
+        **more,
+    }
     for field in without:
         del job[field]
     return job
@@ -512,17 +516,33 @@ def a_job(scenario="Pay by card", without=(), **more):
 def a_builder_job(**parts):
     """A whole job for the builder: it reads the checkout without its git
     history, and changes the code and the wiring behind the checks."""
-    return a_job(**{"capability": "builder", "expected": "Every check passes, and no check changed.",
-                    "may_read": [".", "engine", "checks/wiring"], "may_not_read": [".git"],
-                    "may_edit": ["engine", "checks/wiring"], **parts})
+    return a_job(
+        **{
+            "capability": "builder",
+            "expected": "Every check passes, and no check changed.",
+            "may_read": [".", "engine", "checks/wiring"],
+            "may_not_read": [".git"],
+            "may_edit": ["engine", "checks/wiring"],
+            **parts,
+        }
+    )
 
 
 def a_reviewer_job(scenarios=("Pay by card",), without=(), **parts):
     """A whole job for the reviewer: it covers the story, so it has every
     scenario and the story's commits, and it may change nothing."""
-    job = a_job(**{"capability": "reviewer", "expected": "At most five heads-ups, each with a source.",
-                   "scenarios": [a_job(scenario=name)["scenario"] for name in scenarios], "commits": ["a" * 40],
-                   "may_read": ["."], "may_not_read": [".git"], "may_edit": [], **parts})
+    job = a_job(
+        **{
+            "capability": "reviewer",
+            "expected": "At most five heads-ups, each with a source.",
+            "scenarios": [a_job(scenario=name)["scenario"] for name in scenarios],
+            "commits": ["a" * 40],
+            "may_read": ["."],
+            "may_not_read": [".git"],
+            "may_edit": [],
+            **parts,
+        }
+    )
     for field in ("scenario", *without):
         del job[field]
     return job
@@ -531,8 +551,9 @@ def a_reviewer_job(scenarios=("Pay by card",), without=(), **parts):
 def a_refactorer_job(step="suggest", without=(), **parts):
     """A whole job for one of the refactorer's steps. Both name the code it
     may tidy. Only a suggestion has the story's scenarios and commits."""
-    job = a_builder_job(**{"capability": "refactorer", "step": step, "expected": "Tidier code, and a green suite.",
-                           **parts})
+    job = a_builder_job(
+        **{"capability": "refactorer", "step": step, "expected": "Tidier code, and a green suite.", **parts}
+    )
     if step == "suggest":
         job.update(scenarios=[job["scenario"]], commits=["a" * 40])
     for field in ("scenario", *without):
@@ -542,7 +563,7 @@ def a_refactorer_job(step="suggest", without=(), **parts):
 
 class SpecialistWorld:
     """One run of the specialist on a job, in a made-up working folder,
-    against a scripted Claude."""
+    against a stand-in for its model provider."""
 
     def __init__(self, root):
         import pathlib
@@ -551,7 +572,8 @@ class SpecialistWorld:
         self.work = self.root / "work"
         self.work.mkdir()
         self.job_file = self.root / "job.json"
-        self.claude = WatchingClaude()
+        self.provider = StandIn()
+        self.waits = []
         self.output = []
         self.code = None
         self.note_file = None
@@ -601,9 +623,10 @@ class SpecialistWorld:
         """The reviewer leaves a heads-up that quotes a file, a scenario or
         one of its plays."""
         kind = "code" if code else "scenario" if scenario else "play"
-        self.claude.structured = self.claude.structured or {"heads_ups": []}
-        self.claude.structured["heads_ups"].append(
-            {"heads_up": heads_up, "reason": reason, "source": kind, "where": code or scenario or "", "quote": quote})
+        self.provider.hands_in = self.provider.hands_in or {"heads_ups": []}
+        self.provider.hands_in["heads_ups"].append(
+            {"heads_up": heads_up, "reason": reason, "source": kind, "where": code or scenario or "", "quote": quote}
+        )
 
     def heads_ups(self):
         """What each heads-up in the answer says."""
@@ -613,12 +636,13 @@ class SpecialistWorld:
         return [left["source"] for left in self.answer()["heads_ups"]]
 
     def reviewer_ran(self):
-        return bool(self.claude.prompts)
+        return bool(self.provider.requests)
 
     def refactorer_suggests(self, refactoring, path, quote, what="Tidy it.", reason="It matters."):
-        self.claude.structured = self.claude.structured or {"refactorings": []}
-        self.claude.structured["refactorings"].append(
-            {"refactoring": refactoring, "what": what, "reason": reason, "path": path, "quote": quote})
+        self.provider.hands_in = self.provider.hands_in or {"refactorings": []}
+        self.provider.hands_in["refactorings"].append(
+            {"refactoring": refactoring, "what": what, "reason": reason, "path": path, "quote": quote}
+        )
 
     def suggestions(self):
         """The name of each refactoring in the answer."""
@@ -631,7 +655,7 @@ class SpecialistWorld:
         self.note(json.dumps({"refactoring": refactoring, "what": what, "reason": reason, "path": path, "line": line}))
 
     def refactorer_finishes(self, done, said):
-        self.claude.structured = {"done": done, "said": said}
+        self.provider.hands_in = {"done": done, "said": said}
 
     def note(self, words):
         """A note handed over beside the job."""
@@ -646,33 +670,60 @@ class SpecialistWorld:
     def note_is_missing(self):
         self.note_file = self.root / "no_such_note.txt"
 
+    def reviewer_hands_in_only_when_reminded(self):
+        self.provider.reminded = 0
+
+    def reviewer_finds_nothing(self):
+        self.provider.hands_in = {"heads_ups": []}
+
     def tester_will_try(self, tool_name, tool_input):
-        self.claude.script.append((tool_name, tool_input))
+        """One call of one of its tools. Give {folder} for the full path of
+        the folder it works in."""
+        asked = {
+            key: value.replace("{folder}", str(self.work)) if isinstance(value, str) else value
+            for key, value in tool_input.items()
+        }
+        self.provider.script.append((tool_name, asked))
 
     def tester_was(self):
         """Whether each thing the tester tried was allowed or refused."""
-        return self.claude.decisions
+        uses = [number for number, line in enumerate(self.output) if " uses " in line and "uses hand_in" not in line]
+        return ["refused" if " was refused: " in self.output[number + 1] else "allowed" for number in uses]
 
-    def builder_was_told_why(self):
-        """The reason given for each refusal."""
-        return self.claude.reasons
+    def told_after_each_try(self):
+        return self.provider.answers
 
-    def claude_serves(self, model, cost_usd):
-        self.claude.model, self.claude.cost_usd = model, cost_usd
+    def model_serves(self, model, tokens_in, tokens_out):
+        """The model the provider says it ran, and the tokens of each turn."""
+        self.provider.serves = model
+        self.provider.usage = {"input_tokens": tokens_in, "output_tokens": tokens_out}
 
-    def claude_closes_with(self, words):
-        """Claude ends with its answer as the run's result, and no message
-        of its own before it."""
-        self.claude.closing = words
+    def tokens_cached(self, read, written):
+        self.provider.usage.update(cache_read_input_tokens=read, cache_creation_input_tokens=written)
+
+    def each_turn_costs(self, dollars):
+        """What the provider itself says each turn cost."""
+        self.provider.usage["cost"] = dollars
+
+    def provider_answers_first_with(self, *statuses):
+        self.provider.first = list(statuses)
+
+    def waited(self):
+        """The seconds waited before each time the provider was asked again."""
+        return self.waits
+
+    def model_runs_out_of_room(self):
+        self.provider.cut_short = True
+
+    def tester_will_garble_a_call(self, tool_name):
+        self.provider.script.append((tool_name, '{"file_path": "chec'))
+
+    def model_closes_with(self, words):
+        self.provider.closing = words
 
     def tester_was_given(self):
-        """The built-in tools Claude was started with."""
-        return sorted(self.claude.options.tools or [])
-
-    def tester_was_asked_for_words(self):
-        """Whether Claude was left to end in its own words, with no form
-        to fill in as its answer."""
-        return self.claude.options.output_format is None
+        """The tools the model was given."""
+        return self.provider.tools()
 
     def showed(self, tool_name, words):
         """Whether the run's output has a line for that tool with those words."""
@@ -681,20 +732,36 @@ class SpecialistWorld:
     def run(self, capability, env=None):
         from mainline_cli.specialist import main
 
-        env = {"ANTHROPIC_API_KEY": "sk-ant-test"} if env is None else env
+        env = {name: f"key-for-{provider}" for provider, name in KEYS.items()} if env is None else env
         note = [] if self.note_file is None else ["--note", str(self.note_file)]
         at = [] if self.at is None else ["--at", self.at]
         lint = [] if self.lint_file is None else ["--lint", str(self.lint_file)]
-        self.code = main([capability, str(self.job_file), *note, *lint, *at], env=env, cwd=str(self.work),
-                         say=self.output.append, claude=self.claude, diff=self.diff_text)
+        self.code = main(
+            [capability, str(self.job_file), *note, *lint, *at],
+            env=env,
+            cwd=str(self.work),
+            say=self.output.append,
+            post=self.provider.post,
+            sleep=self.waits.append,
+            diff=self.diff_text,
+        )
+
+    def asked(self):
+        """Each provider and model that was asked for anything."""
+        return sorted({(provider, body["model"]) for provider, body in self.provider.requests})
 
     def tester_worked_on(self):
-        """The scenario each tester run was told to work on."""
+        """The scenario the tester was told to work on, if it ran."""
         told = "Work on this scenario only:\n\nScenario: "
-        return [prompt.split(told, 1)[1].splitlines()[0] for prompt in self.claude.prompts if told in prompt]
+        asked = self.provider.question() if self.provider.requests else ""
+        return [asked.split(told, 1)[1].splitlines()[0]] if told in asked else []
 
     def tester_was_told(self, words):
-        return any(words in prompt for prompt in self.claude.prompts)
+        return bool(self.provider.requests) and words in self.provider.question()
+
+    def holds(self, path):
+        there = self.work / path
+        return there.read_text() if there.exists() else None
 
     def said(self, words):
         return any(words in line for line in self.output)
@@ -705,22 +772,15 @@ class SpecialistWorld:
 
         return json.loads(self.output[-1])
 
-    def tester_could_list(self):
-        """What the tester's own list tool showed it. None when it had no
-        such tool."""
-        return self.claude.listed
-
-    def tester_worked_in_the_folder(self):
-        return self.claude.folder == self.work
-
     def instructions(self):
         """What the specialist is told about its role, before its job."""
-        return self.claude.options.system_prompt["append"]
+        return self.provider.instructions()
 
-    def settings_taken_from(self):
-        """Where Claude was let load settings, hooks and memory from. None
-        would leave the choice to Claude Code."""
-        return self.claude.options.setting_sources
+    def model_saw(self, words):
+        """Whether the words reached the model at all, in any request."""
+        import json
+
+        return words in json.dumps([body for _, body in self.provider.requests])
 
     refactorer_ran = reviewer_ran
     refactorer_will_try = tester_will_try
@@ -794,8 +854,18 @@ class JobWorld:
     def ask_for_mounts(self):
         """The checkout is at one path on the developer's machine and seen
         at another by whoever works the mounts out."""
-        self._run(["mounts", str(self.job_file), "--checkout", "/home/dev/shop", "--seen-at", str(self.checkout),
-                   "--hide-untracked"], untracked="".join(f"{path}\0" for path in self.not_in_git))
+        self._run(
+            [
+                "mounts",
+                str(self.job_file),
+                "--checkout",
+                "/home/dev/shop",
+                "--seen-at",
+                str(self.checkout),
+                "--hide-untracked",
+            ],
+            untracked="".join(f"{path}\0" for path in self.not_in_git),
+        )
 
     def ask_for_mounts_as_an_older_launcher(self):
         self._run(["mounts", str(self.job_file), "--checkout", "/home/dev/shop", "--seen-at", str(self.checkout)])
@@ -823,8 +893,11 @@ class JobWorld:
         return given
 
     def _covered(self, **by):
-        return sorted(mount["target"].removeprefix("/work/") for mount in self._mounts()
-                      if "readonly" in mount and by.items() <= mount.items())
+        return sorted(
+            mount["target"].removeprefix("/work/")
+            for mount in self._mounts()
+            if "readonly" in mount and by.items() <= mount.items()
+        )
 
     def masked(self):
         """The folders covered by an empty one."""
@@ -851,8 +924,8 @@ class JobWorld:
 
 class FilesWorld:
     """A specialist's working folder with a folder beside it, and what the
-    specialist's own list and search tools say when asked, as Claude would
-    ask them."""
+    specialist's own file tools say when asked, as the model would ask
+    them."""
 
     def __init__(self, root):
         import pathlib
@@ -861,12 +934,6 @@ class FilesWorld:
         self.work = self.root / "work"
         self.work.mkdir()
         self.refused = None
-        self.alone = ()
-
-    def may_change(self, *files):
-        """The single files the specialist's job lets it change, each in a
-        folder it may not."""
-        self.alone = files
 
     def holds(self, path):
         return (self.work / path).read_bytes().decode()
@@ -894,36 +961,27 @@ class FilesWorld:
         (self.work / path).parent.mkdir(parents=True, exist_ok=True)
         (self.work / path).symlink_to(self.root / to)
 
-    def _ask(self, name, arguments):
-        from mcp import Client
+    def _ask(self, ask):
+        from mainline_cli.files import Folder, Refused
 
-        from mainline_cli.files import server
+        try:
+            self.answer, self.refused = ask(Folder(str(self.work))), False
+        except Refused as refused:
+            self.answer, self.refused = str(refused), True
+        return [] if self.refused else self.answer.splitlines()
 
-        async def ask():
-            async with Client(server(str(self.work), self.alone)["instance"]) as client:
-                return await client.call_tool(name, arguments)
+    def listed(self, folder="."):
+        return self._ask(lambda mine: mine.listing(folder))
 
-        answer = asyncio.run(ask())
-        self.refused = bool(answer.is_error)
-        self.answer = "".join(getattr(block, "text", "") for block in answer.content)
-        return [] if self.refused else [line for line in self.answer.splitlines() if line]
+    def found(self, pattern, folder="."):
+        found = self._ask(lambda mine: mine.search(pattern, folder))
+        return [] if found == ["Nothing matches."] else found
 
-    def listed(self, folder=None):
-        return self._ask("list_files", {} if folder is None else {"folder": folder})
+    def read(self, path, start=1):
+        return self._ask(lambda mine: mine.read(path, start))
 
-    def found(self, pattern, folder=None):
-        return self._ask("search_files", {"pattern": pattern, **({} if folder is None else {"folder": folder})})
-
-    def tools(self):
-        from mcp import Client
-
-        from mainline_cli.files import server
-
-        async def ask():
-            async with Client(server(str(self.work), self.alone)["instance"]) as client:
-                return sorted(tool.name for tool in (await client.list_tools()).tools)
-
-        return asyncio.run(ask())
+    def write(self, path, content):
+        self._ask(lambda mine: mine.write(path, content))
 
     def edit(self, path, old, new):
-        self._ask("edit_file", {"path": path, "old_text": old, "new_text": new})
+        self._ask(lambda mine: mine.edit(path, old, new))

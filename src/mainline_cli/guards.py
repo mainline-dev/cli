@@ -15,14 +15,9 @@ import re
 import shlex
 from dataclasses import dataclass
 
-from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
-
-from mainline_cli import files
-
 READS = {"Read": "file_path", "NotebookRead": "notebook_path"}
-WRITES = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path",
-          files.EDIT: "path"}
-SEARCHES = {"Grep", "Glob"}
+WRITES = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
+SEARCHES = {"Grep", "Glob", "list_files", "search_files"}
 # A subagent's own tool calls might not come back through this guard.
 NEVER = {"Task", "Agent"}
 GLOB_CHARS = re.compile(r"[*?\[{]")
@@ -100,12 +95,16 @@ class ToolGuard:
         self.layout = layout
         self.record = record
 
-    async def can_use_tool(self, tool_name, tool_input, context):
+    def check(self, tool_name, tool_input):
+        """Why the call is refused, which is recorded, or None to allow it."""
         why = self.refusal(tool_name, tool_input)
-        if why is None:
-            return PermissionResultAllow(updated_input=tool_input)
-        self.record("refused", {"role": self.role, "tool": tool_name, **self._target(tool_name, tool_input)})
-        return PermissionResultDeny(message=why)
+        if why is not None:
+            self.record("refused", {"role": self.role, "tool": tool_name, **self._target(tool_name, tool_input)})
+        return why
+
+    def about(self, tool_name, tool_input):
+        """What the call is about, in a few words for whoever watches."""
+        return " ".join(str(value) for value in self._target(tool_name, tool_input).values())
 
     def _own_command(self, command):
         """One of the repository's own scenario or suite commands, as its
@@ -125,13 +124,15 @@ class ToolGuard:
         if key:
             return {"path": tool_input.get(key, "")}
         if tool_name in SEARCHES:
-            return {"path": tool_input.get("path") or tool_input.get("pattern") or "."}
+            return {"path": tool_input.get("path") or tool_input.get("pattern") or tool_input.get("folder") or "."}
         return {}
 
     def refusal(self, tool_name, tool_input):
         if self.only is not None and tool_name not in self.only:
-            return f"The {self.role} reads and writes files, and lists and searches them with its own tools. " \
-                   "It has nothing else."
+            return (
+                f"The {self.role} reads and writes files, and lists and searches them with its own tools. "
+                "It has nothing else."
+            )
         if self.layout.may_edit is not None:
             return self._specialist(tool_name, tool_input)
         if tool_name in NEVER:
@@ -150,8 +151,6 @@ class ToolGuard:
             rel = layout.relative(tool_input.get(WRITES[tool_name], ""))
             if rel is None or layout.is_feature(rel) or not layout.is_editable(rel):
                 return f"The {self.role} may change only: {', '.join(layout.may_edit)}. Feature files never change."
-            if tool_name != files.EDIT and rel in map(os.path.normpath, files.single(layout.root, layout.may_edit)):
-                return f"Change {rel} with your edit_file tool: only the file itself can be written, not its folder."
         return None
 
     def _tester(self, tool_name, tool_input):
@@ -169,8 +168,10 @@ class ToolGuard:
                 return "The tester writes steps and tests, never feature files or code."
             return None
         if tool_name == "Bash":
-            return "The tester's shell runs only the repository's scenario and suite commands. " \
-                   "Read, search and list files with Read, Grep and Glob, under the tests and feature files."
+            return (
+                "The tester's shell runs only the repository's scenario and suite commands. "
+                "Read, search and list files with Read, Grep and Glob, under the tests and feature files."
+            )
         return None
 
     def _builder(self, tool_name, tool_input):
