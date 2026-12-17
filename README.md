@@ -52,3 +52,21 @@ mainline check-red STORY_ID "Scenario"  # succeeds only while the scenario fails
 `--server` points any command at another Mainline's MCP address. The default is `https://mainline.dev/mcp`.
 
 See `docs/adr/0001-local-runner.md` for how it works and why.
+
+## The specialist's image
+
+The specialists run in `ghcr.io/mainline-dev/specialist`, built from this repo
+for Intel and ARM machines by `.github/workflows/publish.yml` on each push to
+master. Mainline's jobs name the image by its digest, so every machine runs the
+same build, and the launcher checks its signature before running it.
+
+Anyone can check that an image came from this repo's workflow, with
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
+
+```
+cosign verify ghcr.io/mainline-dev/specialist@sha256:<digest> \
+  --certificate-identity https://github.com/mainline-dev/cli/.github/workflows/publish.yml@refs/heads/master \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The answer names the commit the image was built from.
