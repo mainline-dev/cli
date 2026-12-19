@@ -578,6 +578,7 @@ class SpecialistWorld:
         self.code = None
         self.note_file = None
         self.lint_file = None
+        self.failure_file = None
         self.diff_text = ""
         self.at = None
         self.job()
@@ -667,6 +668,11 @@ class SpecialistWorld:
         self.lint_file = self.root / "lint.txt"
         self.lint_file.write_text(words)
 
+    def suite_said(self, words):
+        """How the tester's own test failed, as the suite told it."""
+        self.failure_file = self.root / "failure.txt"
+        self.failure_file.write_text(words)
+
     def note_is_missing(self):
         self.note_file = self.root / "no_such_note.txt"
 
@@ -736,8 +742,9 @@ class SpecialistWorld:
         note = [] if self.note_file is None else ["--note", str(self.note_file)]
         at = [] if self.at is None else ["--at", self.at]
         lint = [] if self.lint_file is None else ["--lint", str(self.lint_file)]
+        failure = [] if self.failure_file is None else ["--failure", str(self.failure_file)]
         self.code = main(
-            [capability, str(self.job_file), *note, *lint, *at],
+            [capability, str(self.job_file), *note, *lint, *failure, *at],
             env=env,
             cwd=str(self.work),
             say=self.output.append,
