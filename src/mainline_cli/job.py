@@ -25,10 +25,12 @@ import re
 from mainline_cli.providers import PROVIDERS
 
 FIELDS = ("capability", "image", "story", "expected", "model", "plays", "may_read", "may_not_read", "may_edit")
-# A tester or a builder works on one scenario. A reviewer reads a whole story,
-# and so does a refactorer to suggest. What it then does is one pick.
+# A tester or a builder works on one scenario. A reviewer and a security
+# specialist read a whole story, and so does a refactorer to suggest. What it
+# then does is one pick.
 A_STORY = ("scenarios", "commits")
 ONE_SCENARIO = ("scenario",)
+READS_THE_STORY = ("reviewer", "security")
 STEPS = {"suggest": ("step", *A_STORY), "do": ("step",)}
 FULL_HASH = re.compile(r"[0-9a-f]{40}")
 WORK = "/work"
@@ -149,7 +151,7 @@ def _old_test(given, path):
 def _covers(given, path):
     """The fields that say what this capability's job covers."""
     capability = given.get("capability")
-    if capability == "reviewer":
+    if capability in READS_THE_STORY:
         return A_STORY
     if capability != "refactorer":
         return ONE_SCENARIO

@@ -548,6 +548,14 @@ def a_reviewer_job(scenarios=("Pay by card",), without=(), **parts):
     return job
 
 
+def a_security_job(**parts):
+    """A whole job for the security specialist: it covers what a reviewer's
+    does, and it may change nothing either."""
+    return a_reviewer_job(
+        **{"capability": "security", "expected": "Security findings for the story, and nothing changed.", **parts}
+    )
+
+
 def a_refactorer_job(step="suggest", without=(), **parts):
     """A whole job for one of the refactorer's steps. Both name the code it
     may tidy. Only a suggestion has the story's scenarios and commits."""
@@ -608,6 +616,11 @@ class SpecialistWorld:
 
         self.job_file.write_text(json.dumps(a_reviewer_job(**parts)))
 
+    def security_job(self, **parts):
+        import json
+
+        self.job_file.write_text(json.dumps(a_security_job(**parts)))
+
     def refactorer_job(self, **parts):
         import json
 
@@ -628,6 +641,12 @@ class SpecialistWorld:
         self.provider.hands_in["heads_ups"].append(
             {"heads_up": heads_up, "reason": reason, "source": kind, "where": code or scenario or "", "quote": quote}
         )
+
+    def security_finds(self, problem, scenario="", code="engine/pay.txt", quote="takes the money"):
+        """The security specialist hands in a problem in the code, and says
+        which scenario it is in, or nothing when it is in none."""
+        self.reviewer_leaves(problem, code=code, quote=quote)
+        self.provider.hands_in["heads_ups"][-1]["scenario"] = scenario
 
     def heads_ups(self):
         """What each heads-up in the answer says."""
@@ -802,6 +821,13 @@ class SpecialistWorld:
     reviewer_was = tester_was
     reviewer_was_given = tester_was_given
     reviewer_was_told = tester_was_told
+    security_ran = reviewer_ran
+    security_will_try = tester_will_try
+    security_was = tester_was
+    security_was_given = tester_was_given
+    security_was_told = tester_was_told
+    security_was_instructed = tester_was_instructed
+    security_finds_nothing = reviewer_finds_nothing
     builder_will_try = tester_will_try
     builder_was = tester_was
     builder_was_given = tester_was_given
@@ -850,6 +876,11 @@ class JobWorld:
         import json
 
         self.job_file.write_text(json.dumps(a_reviewer_job(**parts)))
+
+    def security_job(self, **parts):
+        import json
+
+        self.job_file.write_text(json.dumps(a_security_job(**parts)))
 
     def refactorer_job(self, **parts):
         import json
