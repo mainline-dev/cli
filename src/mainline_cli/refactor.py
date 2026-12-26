@@ -83,7 +83,7 @@ class NotAPick(Exception):
 
 def suggest_question(given, diff):
     """What the refactorer is asked about one story."""
-    return review.question(given, diff) + f"\nYou may suggest refactorings in: {', '.join(given.may_edit)}.\n"
+    return review.question(given, diff) + f"\nYou may suggest refactorings in: {', '.join(given.may_suggest_in)}.\n"
 
 
 def checked(suggested, given, diff, folder):
@@ -94,7 +94,7 @@ def checked(suggested, given, diff, folder):
     for one in suggested:
         path = os.path.normpath(one["path"])
         line = quotes.line_in_file(one["quote"], path, folder)
-        if line and path in touched and given.is_editable(path):
+        if line and path in touched and given.may_suggest(path):
             kept.append(
                 {
                     "refactoring": one["refactoring"],

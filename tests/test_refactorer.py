@@ -86,6 +86,21 @@ def test_only_application_code_the_story_touched_is_suggested(tmp_path):
     assert world.answer()["dropped"] == 3
 
 
+def test_a_job_that_changes_nothing_says_where_to_suggest(tmp_path):
+    world = a_refactorer(tmp_path)
+    world.refactorer_job(may_edit=[], may_suggest_in=["engine"])
+    world.refactorer_suggests("A test", path="checks/pay_check.txt", quote="pays by card")
+    world.refactorer_suggests("Good", path="engine/pay.txt", quote="shuts the till")
+    world.refactorer_will_try("Edit", {"file_path": "engine/pay.txt"})
+
+    world.run("refactorer")
+
+    assert world.suggestions() == ["Good"]
+    assert world.answer()["dropped"] == 1
+    assert world.refactorer_was_told("You may suggest refactorings in: engine.")
+    assert world.refactorer_was() == ["refused"]
+
+
 def test_a_suggestion_takes_no_note(tmp_path):
     world = a_refactorer(tmp_path)
     world.note("Please tidy the till.")

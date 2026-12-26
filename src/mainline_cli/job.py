@@ -56,6 +56,7 @@ class Job:
     scenarios: tuple = ()
     commits: tuple = ()
     step: str | None = None  # a refactorer's: suggest or do
+    may_suggest_in: tuple = ()  # a refactorer's: the code it may suggest changes in, though it changes none itself
     old_test: dict | None = None  # a tester's: the older test to bring in line with the scenario, by its file and name
     provider: str = "anthropic"  # who serves the model; a job made before jobs said so is Anthropic's
     signature: object = None  # Mainline's, once it signs jobs; the launcher will check it
@@ -81,16 +82,20 @@ class Job:
             **{field: given[field] for field in wanted},
             signature=given.get("signature"),
             provider=provider,
+            # A job made before jobs said so may suggest where it may edit.
+            may_suggest_in=given.get("may_suggest_in", given["may_edit"]),
             old_test=_old_test(given, path),
         )
 
     def may_change(self, path):
-        return self.step != "suggest" and self.is_editable(path)
+        """Whether a run may change the path. A step that only suggests
+        changes nothing, whatever the job lists."""
+        return self.step != "suggest" and _inside_any(path, self.may_edit)
 
-    def is_editable(self, path):
-        """Whether the path is in the code the job is about, though a step
-        that only suggests may not change it."""
-        return _inside_any(path, self.may_edit)
+    def may_suggest(self, path):
+        """Whether the path is in the code a refactorer may suggest changes
+        in."""
+        return _inside_any(path, self.may_suggest_in)
 
     def mounts(self, checkout, seen_at, untracked):
         """The `docker run` arguments for this job. `checkout` is the
