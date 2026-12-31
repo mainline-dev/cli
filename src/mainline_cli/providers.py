@@ -1,8 +1,9 @@
 """The model providers a specialist can run on, each reached over plain HTTPS
 with no SDK and no coding agent's program between.
 
-A provider is one of two formats. Anthropic has its own. OpenAI's Responses
-format is also OpenRouter's, which reaches every other family of model. A
+A provider is one of two formats. Anthropic has its own, which DeepSeek's
+platform speaks too. OpenAI's Responses format is also OpenRouter's, which
+reaches every other family of model. A
 format turns a question and some tools into requests, and each answer into a
 Turn, and keeps the conversation: every turn is sent back as it was given,
 with what the model was thinking left sealed inside it."""
@@ -93,7 +94,7 @@ class Conversation:
 
 
 class Messages(Conversation):
-    """Anthropic's own format."""
+    """Anthropic's own format, which DeepSeek's platform speaks too."""
 
     def headers(self):
         return {"x-api-key": self.key, "anthropic-version": "2023-06-01"}
@@ -123,16 +124,16 @@ class Messages(Conversation):
                 "max_tokens": MOST_OUTPUT,
                 "system": self.instructions,
                 "messages": self.so_far,
-                "cache_control": {"type": "ephemeral"},
                 "tools": [
                     {
                         "name": each["name"],
                         "description": each["description"],
-                        "strict": True,
                         "input_schema": each["takes"],
+                        **({"strict": True} if self.provider.strict_tools else {}),
                     }
                     for each in self.tools
                 ],
+                **self.provider.asks(self.model),
             }
         )
         content, stop = answer["content"], answer.get("stop_reason")
@@ -227,12 +228,16 @@ def _nothing_more(model):
     return {}
 
 
+def _keeps_a_cache(model):
+    return {"cache_control": {"type": "ephemeral"}}
+
+
 def _openrouter_asks(model):
     """No code goes to a host that keeps it or trains on it. Claude keeps a
     cache only when it is asked to."""
     return {
         "provider": {"data_collection": "deny"},
-        **({"cache_control": {"type": "ephemeral"}} if model.startswith("anthropic/") else {}),
+        **(_keeps_a_cache(model) if model.startswith("anthropic/") else {}),
     }
 
 
@@ -243,11 +248,22 @@ class Provider:
     key: str  # the environment variable its API key is read from
     speaks: type
     asks: object = _nothing_more  # what only this provider is asked
+    strict_tools: bool = True  # whether it can hold a model to a tool's schema
 
 
 PROVIDERS = {
     "openai": Provider("OpenAI", "https://api.openai.com/v1/responses", "OPENAI_API_KEY", Responses),
-    "anthropic": Provider("Anthropic", "https://api.anthropic.com/v1/messages", "ANTHROPIC_API_KEY", Messages),
+    "anthropic": Provider(
+        "Anthropic", "https://api.anthropic.com/v1/messages", "ANTHROPIC_API_KEY", Messages, _keeps_a_cache
+    ),
+    # It caches on its own, and its docs name no strict tools in this format.
+    "deepseek": Provider(
+        "DeepSeek",
+        "https://api.deepseek.com/anthropic/v1/messages",
+        "DEEPSEEK_API_KEY",
+        Messages,
+        strict_tools=False,
+    ),
     "openrouter": Provider(
         "OpenRouter", "https://openrouter.ai/api/v1/responses", "OPENROUTER_API_KEY", Responses, _openrouter_asks
     ),

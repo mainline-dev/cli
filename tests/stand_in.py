@@ -4,9 +4,17 @@ and an answer to each tool call it made."""
 
 import json
 
-ANTHROPIC = "https://api.anthropic.com/v1/messages"
+MESSAGES = {
+    "https://api.anthropic.com/v1/messages": "anthropic",
+    "https://api.deepseek.com/anthropic/v1/messages": "deepseek",
+}
 RESPONSES = {"https://api.openai.com/v1/responses": "openai", "https://openrouter.ai/api/v1/responses": "openrouter"}
-KEYS = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
+KEYS = {
+    "anthropic": "ANTHROPIC_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
+}
 
 
 class StandIn:
@@ -29,22 +37,25 @@ class StandIn:
     def post(self, url, headers, body):
         headers = {name.lower(): value for name, value in headers.items()}
         body = json.loads(json.dumps(body))
-        provider = "anthropic" if url == ANTHROPIC else RESPONSES[url]
-        held = headers.get("x-api-key") if provider == "anthropic" else headers.get("authorization")
-        wanted = f"key-for-{provider}" if provider == "anthropic" else f"Bearer key-for-{provider}"
+        messages = url in MESSAGES
+        provider = MESSAGES[url] if messages else RESPONSES[url]
+        held = headers.get("x-api-key") if messages else headers.get("authorization")
+        wanted = f"key-for-{provider}" if messages else f"Bearer key-for-{provider}"
         if held != wanted:
             return 401, {"error": {"message": f"wrong key: {held.removeprefix('Bearer ')}"}}
         if self.first:
             return self.first.pop(0), {"error": {"message": "try later"}}
-        if not self.requests:
+        if provider == "deepseek":
+            _only_what_deepseek_documents(body)
+        elif not self.requests:
             _all_strict(body["tools"])
         if not self.requests and self.hands_in is not None and self.reminded is None:
             self.script.append(("hand_in", self.hands_in))
         self.requests.append((provider, body))
         turn = len(self.requests) - 1
-        return 200, (self._anthropic if provider == "anthropic" else self._responses)(body, turn)
+        return 200, (self._messages if messages else self._responses)(body, turn)
 
-    def _anthropic(self, body, turn):
+    def _messages(self, body, turn):
         if self.reminded is not None and turn == self.reminded + 1:
             self.answers.append(body["messages"][-1]["content"])
             self.script += [None] * (turn - len(self.script)) + [("hand_in", self.hands_in)]
@@ -113,6 +124,12 @@ class StandIn:
     def instructions(self):
         _, body = self.requests[0]
         return body.get("system", body.get("instructions"))
+
+
+def _only_what_deepseek_documents(body):
+    """Its docs name no strict tools and no cache to ask for: it caches on its own."""
+    assert set(body) == {"model", "max_tokens", "system", "messages", "tools"}
+    assert all(set(tool) == {"name", "description", "input_schema"} for tool in body["tools"])
 
 
 def _all_strict(tools):

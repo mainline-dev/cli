@@ -103,7 +103,7 @@ def test_openrouters_own_cost_is_the_runs_cost(tmp_path):
     assert world.answer()["cost_usd"] == 0.03
 
 
-@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("provider", ["openai", "anthropic", "deepseek"])
 def test_a_cost_nobody_knows_is_left_out(tmp_path, provider):
     world = a_tester(tmp_path, provider)
 
@@ -139,6 +139,7 @@ def test_openrouter_is_told_to_use_no_host_that_keeps_the_code(tmp_path):
         ("openrouter", "anthropic/claude-opus-5.5", True),
         ("openrouter", "x-ai/grok-4.7", False),
         ("openai", "gpt-6.2-sol", False),
+        ("deepseek", "deepseek-flash", False),
     ],
 )
 def test_claude_is_asked_to_cache_the_conversation(tmp_path, provider, model, cached):

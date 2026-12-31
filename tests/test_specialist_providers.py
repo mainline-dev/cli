@@ -1,12 +1,17 @@
 """Mainline story DF4AA0E9, a specialist can run on OpenAI, Anthropic or
-OpenRouter. The job names the provider and the model. The specialist talks to
+OpenRouter, and story 34DF7313, or on DeepSeek's own platform. The job names the provider and the model. The specialist talks to
 that provider itself, with no coding agent's program between them."""
 
 import pytest
 from dsl import SpecialistWorld
 from stand_in import KEYS
 
-CHOICES = [("openai", "gpt-6.2-sol"), ("anthropic", "claude-opus-5-5"), ("openrouter", "x-ai/grok-4.7")]
+CHOICES = [
+    ("openai", "gpt-6.2-sol"),
+    ("anthropic", "claude-opus-5-5"),
+    ("openrouter", "x-ai/grok-4.7"),
+    ("deepseek", "deepseek-flash"),
+]
 
 
 @pytest.mark.parametrize(("provider", "model"), CHOICES)
