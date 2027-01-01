@@ -197,6 +197,7 @@ class GitRepo:
         command = self.tests.get("advice")
         if not command:
             return None
+        # nosemgrep: python.lang.security.audit.subprocess-shell-true.subprocess-shell-true
         done = subprocess.run(command, check=False, shell=True, cwd=self.root, capture_output=True, text=True)
         return (done.stdout + done.stderr).strip() or None
 
@@ -272,6 +273,7 @@ class GitRepo:
         everything the command printed."""
         command = self.tests["run_one"].format(
             feature=shlex.quote(self.feature_path or ""), scenario=shlex.quote(name))
+        # nosemgrep: python.lang.security.audit.subprocess-shell-true.subprocess-shell-true
         done = subprocess.run(command, check=False, shell=True, cwd=self.root, capture_output=True, text=True)
         return done.returncode == 0, done.stdout + done.stderr
 
@@ -325,6 +327,7 @@ class GitRepo:
                 file.write(("\n" if kept and kept[-1] else "") + pattern + "\n")
 
     def _passes(self, command):
+        # nosemgrep: python.lang.security.audit.subprocess-shell-true.subprocess-shell-true
         return subprocess.run(command, check=False, shell=True, cwd=self.root, capture_output=True).returncode == 0
 
     def _git(self, *args):

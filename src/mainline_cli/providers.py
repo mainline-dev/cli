@@ -11,6 +11,7 @@ with what the model was thinking left sealed inside it."""
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
@@ -52,8 +53,11 @@ class Turn:
 
 def post(url, headers, body):
     """The provider's status and its answer, read as JSON."""
+    if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        raise ValueError(f"unsupported URL scheme: {url}")
     request = urllib.request.Request(url, json.dumps(body).encode(), {"content-type": "application/json", **headers})
     try:
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         with urllib.request.urlopen(request, timeout=LONGEST_WAIT) as answer:
             return answer.status, json.loads(answer.read())
     except urllib.error.HTTPError as error:
